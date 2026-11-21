@@ -3169,10 +3169,20 @@ static void
 input_osc_7501(struct input_ctx *ictx, const char *p)
 {
 	struct window_pane	*wp = ictx->wp;
+	size_t			 limit;
 
 	if (wp != NULL &&
 	    !options_get_number(wp->options, "allow-program-status"))
 		return;
+
+	/* The whole sequence, from OSC to BEL or ST, is limited to 4096. */
+	if (ictx->input_end == INPUT_END_BEL)
+		limit = 4096 - 8;
+	else
+		limit = 4096 - 9;
+	if (strlen(p) > limit)
+		return;
+
 	if (strcmp(p, "?") == 0)
 		input_reply(ictx, 1, "\033]7501;?\033\\");
 	else if (wp != NULL)

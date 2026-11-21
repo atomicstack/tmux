@@ -116,6 +116,18 @@ syntax()
 	END
 }
 
+limits()
+{
+	# The sequence may be up to 4096 bytes: 7 for the start, the report
+	# (of which 13 are before the padding here) and the BEL or ST.
+	report "state=done:x=$(printf '%04075d' 0)" 'done|||'
+	report "state=done:x=$(printf '%04076d' 0)" '|||'
+	start_pane limits 80 5 "\033]7501;state=done:x=$(printf '%04074d' 0)\033\\"
+	check_status limits: 'done|||'
+	start_pane limits 80 5 "\033]7501;state=done:x=$(printf '%04075d' 0)\033\\"
+	check_status limits: '|||'
+}
+
 option()
 {
 	REPLY=$(mktemp)
@@ -259,8 +271,8 @@ record_hook()
 }
 
 case ${1-all} in
-all) groups='fields titles lifecycle syntax option hook records limit record_lifecycle record_hook' ;;
-fields|titles|lifecycle|syntax|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
+all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook' ;;
+fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do

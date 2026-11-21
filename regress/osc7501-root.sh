@@ -50,7 +50,7 @@ framing()
 		start_pane terminated 80 5 "\033]7501;state=working$end"
 		check_status terminated: 'working||'
 		start_pane long 80 5 "\033]7501;state=working:x=$(printf '%04096d' 0)$end"
-		check_status long: 'working||'
+		check_status long: '||'
 	done
 	# OSC handlers run on leaving OSC, including ESC and cancellation.
 	# The shared parser also accepts leading zeroes and discards C0 bytes.
