@@ -97,11 +97,11 @@ replacement()
 validation()
 {
 	report ' state = working : app = clnkr : bad : =empty : x=y : state=blocked : kind=question ' 'blocked|clnkr|'
-	report 'state=done:app=some/name:msg=aGVsbG8' 'done|some/name|hello'
+	report 'state=done:app=some/name:msg=aGVsbG8' 'done||hello'
 	report 'state=done:app=cln\000kr:state=wo\011rking:msg=aGVsbG8=' 'working|clnkr|hello'
 	report 'state=idle:kind=anything:title=YQ==:progress=no' 'idle||'
 	report 'state=done:msg=' 'done||'
-	report 'state=done:app=#(name):msg=Iyhtc2cp' 'done|_(name)|_(msg)'
+	report 'state=done:app=#(name):msg=Iyhtc2cp' 'done||_(msg)'
 	for body in 'state=working:msg=_' 'state=working:msg=A' 'state=working:msg=TQ=' \
 	    'state=working:msg=AA==' 'state=working:msg=YQBi' 'state=working:msg=fw==' \
 	    'state=working:msg=wK8=' 'state=working:msg=7aCA' 'state=working:msg=4pg=' \

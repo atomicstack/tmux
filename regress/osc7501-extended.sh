@@ -89,6 +89,33 @@ lifecycle()
 	check_status respawn: '|||'
 }
 
+syntax()
+{
+	format='#{pane_program_state}|#{pane_program_name}|#{pane_program_kind}|#{pane_program_progress}'
+	while read -r body expected; do
+		start_pane syntax 80 5 "\033]7501;$body\007"
+		actual=$($TMUX display-message -p -t syntax: "$format") || exit 1
+		if [ "$actual" != "$expected" ]; then
+			echo "FAIL: $body: expected <$expected>, got <$actual>"
+			exit_status=1
+		fi
+	done <<-'END'
+	state=blocked:app=cc:kind=auth:progress=5 blocked|cc|auth|5
+	state=blocked:APP=cc:Kind=auth:progress2=5:a-b=c blocked|||
+	state=blocked:app=c!c:kind=au$th:progress=5~ blocked|||
+	state=blocked:app=c~c:kind=auth blocked||auth|
+	state=working:state=do!ne working|||
+	state=working:state=d(one):app=cc working|cc||
+	state=done:app=a,b done|||
+	state=done:app=a=b done|||
+	state=done:app=A_z.+-9 done|A_z.+-9||
+	state=done:app=cc:app=c/c done|||
+	state=done:app=c/c:app=cc done|cc||
+	state=done:app= done|||
+	state=wor!king |||
+	END
+}
+
 option()
 {
 	REPLY=$(mktemp)
@@ -232,8 +259,8 @@ record_hook()
 }
 
 case ${1-all} in
-all) groups='fields titles lifecycle option hook records limit record_lifecycle record_hook' ;;
-fields|titles|lifecycle|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
+all) groups='fields titles lifecycle syntax option hook records limit record_lifecycle record_hook' ;;
+fields|titles|lifecycle|syntax|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do

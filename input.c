@@ -2854,6 +2854,40 @@ input_program_changed(const char *new, const char *old)
 	return (strcmp(new, old) != 0);
 }
 
+/* Is this a valid program status key and value? */
+static int
+input_program_pair_valid(const char *key, const char *value)
+{
+	const char	*cp;
+
+	if (*key == '\0')
+		return (0);
+	for (cp = key; *cp != '\0'; cp++) {
+		if (*cp < 'a' || *cp > 'z')
+			return (0);
+	}
+	for (cp = value; *cp != '\0'; cp++) {
+		if (!isalnum((u_char)*cp) && strchr("_.,+/=-", *cp) == NULL)
+			return (0);
+	}
+	return (1);
+}
+
+/* Is this a valid program status name? */
+static int
+input_program_name_valid(const char *name)
+{
+	const char	*cp;
+
+	if (*name == '\0')
+		return (0);
+	for (cp = name; *cp != '\0'; cp++) {
+		if (!isalnum((u_char)*cp) && strchr("_.+-", *cp) == NULL)
+			return (0);
+	}
+	return (1);
+}
+
 /* Is this a valid program status ID? */
 static int
 input_program_id_valid(const char *id)
@@ -2975,16 +3009,27 @@ input_program_status(struct window_pane *wp, const char *p)
 		while (end > value && isspace((u_char)end[-1]))
 			*--end = '\0';
 
-		if (strcmp(key, "id") == 0)
+		/*
+		 * A bad pair is skipped, except for the ID which is checked
+		 * later: skipping it would change the pane status instead.
+		 */
+		if (strcmp(key, "id") == 0) {
 			id = value;
-		else if (strcmp(key, "state") == 0) {
+			continue;
+		}
+		if (!input_program_pair_valid(key, value))
+			continue;
+
+		if (strcmp(key, "state") == 0) {
 			free(state);
 			state = xstrdup(value);
 		} else if (strcmp(key, "app") == 0) {
 			if (strlen(value) > 32)
 				goto out;
 			free(name);
-			name = clean_name(value, 1);
+			name = NULL;
+			if (input_program_name_valid(value))
+				name = xstrdup(value);
 		} else if (strcmp(key, "msg") == 0) {
 			free(message);
 			message = input_program_message(value, 2732, 2048);
