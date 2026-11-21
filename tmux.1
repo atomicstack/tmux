@@ -7403,6 +7403,20 @@ to sort by z-index.
 For example,
 .Ql S/nr:\&
 to sort sessions by name in reverse order.
+.Ql J:\&
+will loop over each OSC 7501 program status for a pane: first that of the pane
+itself and then any with an ID, in order of ID.
+Within the loop
+.Ql program_id
+(empty for the pane itself),
+.Ql program_state ,
+.Ql program_name ,
+.Ql program_message ,
+.Ql program_title ,
+.Ql program_kind
+and
+.Ql program_progress
+are available.
 For each, two comma-separated formats may be given:
 the second is used for the current window, active pane, or active session.
 For example, to get a list of windows formatted like the status line:

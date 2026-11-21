@@ -270,9 +270,40 @@ record_hook()
 	$TMUX set-hook -gu pane-program-status || exit 1
 }
 
+loop()
+{
+	format='#{J:[#{loop_index}#{?loop_last_flag,*,}:#{program_id}:#{program_state}:#{program_kind}:#{program_progress}:#{program_name}:#{program_title}:#{program_message}:#{pane_id}]}'
+	check_loop()
+	{
+		actual=$($TMUX display-message -p -t "$1" "$format") || exit 1
+		if [ "$actual" != "$2" ]; then
+			echo "FAIL: $1: expected <$2>, got <$actual>"
+			exit_status=1
+		fi
+	}
+	start_pane loop 80 5 ''
+	pane=$($TMUX display-message -p -t loop: '#{pane_id}')
+	check_loop loop: ''
+	# IDs are in order whatever the order of the reports and the pane
+	# status is first; a name comes from the nearest above.
+	seq='\033]7501;state=working:id=b/c\007'
+	seq="$seq\\033]7501;state=done:id=z\\007"
+	seq="$seq\\033]7501;state=blocked:kind=auth:progress=5:title=dA==:msg=aGk=:id=a\\007"
+	seq="$seq\\033]7501;state=error:app=bb:id=b\\007"
+	$TMUX respawn-pane -k -t loop: "printf '$seq\033]2;no-root\007'; $INPUT_HOLD" || exit 1
+	wait_for_output no-root $TMUX display-message -p -t loop: '#{pane_title}' || exit 1
+	check_loop loop: "[0:a:blocked:auth:5::t:hi:$pane][1:b:error:::bb:::$pane][2:b/c:working:::bb:::$pane][3*:z:done::::::$pane]"
+	$TMUX respawn-pane -k -t loop: "printf '$seq\033]7501;state=idle:app=cc:msg=IyNoZXJl\007\033]2;root\007'; $INPUT_HOLD" || exit 1
+	wait_for_output root $TMUX display-message -p -t loop: '#{pane_title}' || exit 1
+	check_loop loop: "[0::idle:::cc::##here:$pane][1:a:blocked:auth:5:cc:t:hi:$pane][2:b:error:::bb:::$pane][3:b/c:working:::bb:::$pane][4*:z:done:::cc:::$pane]"
+	# All panes at once.
+	actual=$($TMUX list-panes -t loop: -F '#{pane_id} #{J:#{program_id}=#{program_state} }') || exit 1
+	[ "$actual" = "$pane =idle a=blocked b=error b/c=working z=done " ] || fail "list-panes <$actual>"
+}
+
 case ${1-all} in
-all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook' ;;
-fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
+all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook loop' ;;
+fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook|loop) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do

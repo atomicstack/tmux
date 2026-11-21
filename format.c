@@ -132,6 +132,7 @@ format_job_cmp(struct format_job *fj1, struct format_job *fj2)
 #define FORMAT_ENVIRON 0x80000000ULL
 #define FORMAT_DIFFERENCE 0x100000000ULL
 #define FORMAT_CYCLE 0x200000000ULL
+#define FORMAT_PROGRAMS 0x400000000ULL
 
 /* Limit on recursion. */
 #define FORMAT_LOOP_LIMIT 100
@@ -5175,7 +5176,7 @@ format_build_modifiers(struct format_expand_state *es, const char **s,
 			break;
 
 		/* Check single character modifiers with no arguments. */
-		if (strchr("labdnwETSWPOVL!<>A", cp[0]) != NULL &&
+		if (strchr("labdnwETSWPOVLJ!<>A", cp[0]) != NULL &&
 		    format_is_end(cp[1])) {
 			format_add_modifier(&list, count, cp, 1, NULL, 0);
 			cp++;
@@ -5970,6 +5971,111 @@ format_loop_environ(struct format_expand_state *es, const char *fmt,
 	return (value);
 }
 
+/* Compare program status by ID. */
+static int
+format_loop_programs_cmp(const void *a0, const void *b0)
+{
+	const struct program_status *const	*a = a0;
+	const struct program_status *const	*b = b0;
+
+	return (strcmp((*a)->id, (*b)->id));
+}
+
+/* Add program status to a loop. */
+static void
+format_loop_add_program(struct format_expand_state *es, const char *fmt,
+    struct evbuffer *buffer, const struct program_status *ps, u_int i, u_int n)
+{
+	struct format_tree		*ft = es->ft, *nft;
+	struct format_expand_state	 next;
+	const char			*name = ps->name;
+	char				*expanded;
+
+	format_log(es, "program loop: %s", ps->id);
+	nft = format_create(ft->client, ft->item, FORMAT_PANE|ft->wp->id,
+	    ft->flags);
+
+	format_add(nft, "loop_index", "%u", i);
+	format_add(nft, "loop_last_flag", "%d", i == n - 1);
+
+	if (*ps->id != '\0')
+		name = window_pane_get_program_name(ft->wp, ps->id);
+	format_add(nft, "program_id", "%s", ps->id);
+	format_add(nft, "program_state", "%s", ps->state);
+	if (name != NULL)
+		format_add(nft, "program_name", "%s", name);
+	if (ps->message != NULL)
+		format_add(nft, "program_message", "%s", ps->message);
+	if (ps->title != NULL)
+		format_add(nft, "program_title", "%s", ps->title);
+	if (ps->kind != NULL)
+		format_add(nft, "program_kind", "%s", ps->kind);
+	if (ps->progress != NULL)
+		format_add(nft, "program_progress", "%s", ps->progress);
+
+	format_defaults(nft, ft->c, ft->s, ft->wl, ft->wp);
+	format_copy_state(&next, es, 0);
+	next.ft = nft;
+
+	expanded = format_expand1(&next, fmt);
+	format_free(nft);
+
+	evbuffer_add(buffer, expanded, strlen(expanded));
+	free(expanded);
+}
+
+/*
+ * Loop over the program status of a pane: its own first (with an empty ID)
+ * and then any with an ID, in order of ID.
+ */
+static char *
+format_loop_programs(struct format_expand_state *es, const char *fmt)
+{
+	struct format_tree		*ft = es->ft;
+	struct window_pane		*wp = ft->wp;
+	struct program_status		*ps, root, **l;
+	struct evbuffer			*buffer;
+	char				*value;
+	size_t				 size;
+	u_int				 i = 0, n = 0;
+
+	if (wp == NULL) {
+		format_log(es, "program loop but no pane");
+		return (NULL);
+	}
+
+	buffer = evbuffer_new();
+	if (buffer == NULL)
+		fatalx("out of memory");
+
+	l = xcalloc(wp->program_status_count + 1, sizeof *l);
+	if (wp->program_state != NULL) {
+		memset(&root, 0, sizeof root);
+		root.id = (char *)"";
+		root.state = wp->program_state;
+		root.name = wp->program_name;
+		root.message = wp->program_message;
+		root.title = wp->program_title;
+		root.kind = wp->program_kind;
+		root.progress = wp->program_progress;
+		l[n++] = &root;
+	}
+	TAILQ_FOREACH(ps, &wp->program_statuses, entry)
+		l[n++] = ps;
+	qsort(l, n, sizeof *l, format_loop_programs_cmp);
+
+	for (i = 0; i < n; i++)
+		format_loop_add_program(es, fmt, buffer, l[i], i, n);
+	free(l);
+
+	if ((size = EVBUFFER_LENGTH(buffer)) != 0)
+		value = xmemdup(EVBUFFER_DATA(buffer), size);
+	else
+		value = xstrdup("");
+	evbuffer_free(buffer);
+	return (value);
+}
+
 /* Loop over clients. */
 static char *
 format_loop_clients(struct format_expand_state *es, const char *fmt)
@@ -6482,6 +6588,9 @@ format_replace(struct format_expand_state *es, const char *key, size_t keylen,
 				if (fm->argc == 1)
 					loop_flags = fm->argv[0];
 				break;
+			case 'J':
+				modifiers |= FORMAT_PROGRAMS;
+				break;
 			case 'L':
 				modifiers |= FORMAT_CLIENTS;
 				if (fm->argc < 1) {
@@ -6618,6 +6727,10 @@ format_replace(struct format_expand_state *es, const char *key, size_t keylen,
 			goto fail;
 	} else if (modifiers & FORMAT_PANES) {
 		value = format_loop_panes(es, copy);
+		if (value == NULL)
+			goto fail;
+	} else if (modifiers & FORMAT_PROGRAMS) {
+		value = format_loop_programs(es, copy);
 		if (value == NULL)
 			goto fail;
 	} else if (modifiers & FORMAT_CLIENTS) {
