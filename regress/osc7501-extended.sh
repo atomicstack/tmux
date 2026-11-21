@@ -270,6 +270,17 @@ record_hook()
 	$TMUX set-hook -gu pane-program-status || exit 1
 }
 
+exited()
+{
+	# Working and blocked must go when the process exits, even if
+	# something else still has the pty open so there is no EOF yet.
+	start_pane exited 80 5 ''
+	$TMUX set-option -w -t exited: remain-on-exit on || exit 1
+	$TMUX respawn-pane -k -t exited: "printf '\033]7501;state=working\007\033]7501;state=blocked:id=b\007\033]7501;state=done:id=d\007'; (trap '' HUP; sleep 8) & sleep 0.2; exit 0" || exit 1
+	sleep 3
+	check_count exited: '|1'
+}
+
 loop()
 {
 	format='#{J:[#{loop_index}#{?loop_last_flag,*,}:#{program_id}:#{program_state}:#{program_kind}:#{program_progress}:#{program_name}:#{program_title}:#{program_message}:#{pane_id}]}'
@@ -302,8 +313,8 @@ loop()
 }
 
 case ${1-all} in
-all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook loop' ;;
-fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook|loop) groups=$1 ;;
+all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook exited loop' ;;
+fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook|exited|loop) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do
