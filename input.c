@@ -2838,6 +2838,53 @@ input_program_changed(const char *new, const char *old)
 	return (strcmp(new, old) != 0);
 }
 
+/* Fire a program status event. */
+static void
+input_fire_program_status_event(struct window_pane *wp, int clear)
+{
+	struct event_payload	*ep;
+	struct cmd_find_state	 fs;
+
+	ep = event_payload_create();
+	cmd_find_from_pane(&fs, wp, 0);
+	event_payload_set_target(ep, &fs);
+	if (fs.s != NULL)
+		event_payload_set_session(ep, "session", fs.s);
+	if (fs.wl != NULL)
+		event_payload_set_int(ep, "window_index", fs.wl->idx);
+	event_payload_set_window(ep, "window", wp->window);
+	event_payload_set_pane(ep, "pane", wp);
+
+	if (clear)
+		event_payload_set_string(ep, "program_state", "clear");
+	else {
+		event_payload_set_string(ep, "program_state", "%s",
+		    wp->program_state);
+	}
+	if (wp->program_name != NULL) {
+		event_payload_set_string(ep, "program_name", "%s",
+		    wp->program_name);
+	}
+	if (wp->program_message != NULL) {
+		event_payload_set_string(ep, "program_message", "%s",
+		    wp->program_message);
+	}
+	if (wp->program_title != NULL) {
+		event_payload_set_string(ep, "program_title", "%s",
+		    wp->program_title);
+	}
+	if (wp->program_kind != NULL) {
+		event_payload_set_string(ep, "program_kind", "%s",
+		    wp->program_kind);
+	}
+	if (wp->program_progress != NULL) {
+		event_payload_set_string(ep, "program_progress", "%s",
+		    wp->program_progress);
+	}
+
+	events_fire("pane-program-status", ep);
+}
+
 /* Parse program status. */
 static void
 input_program_status(struct window_pane *wp, const char *p)
@@ -2961,6 +3008,8 @@ input_program_status(struct window_pane *wp, const char *p)
 		kind = NULL;
 		wp->program_progress = progress;
 		progress = NULL;
+
+		input_fire_program_status_event(wp, wp->program_state == NULL);
 
 		server_status_window(wp->window);
 		server_redraw_window_borders(wp->window);

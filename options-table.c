@@ -2161,6 +2161,8 @@ const struct options_table_entry options_table[] = {
 	    "Run when a pane exits a mode."),
 	OPTIONS_TABLE_PANE_HOOK("pane-moved", "",
 	    "Run when a pane is moved to another window."),
+	OPTIONS_TABLE_PANE_HOOK("pane-program-status", "",
+	    "Run when the OSC 7501 program status of a pane changes."),
 	OPTIONS_TABLE_PANE_HOOK("pane-prompt-closed", "",
 	    "Run when a prompt in a pane is closed."),
 	OPTIONS_TABLE_PANE_HOOK("pane-prompt-opened", "",

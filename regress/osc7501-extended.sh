@@ -101,9 +101,24 @@ option()
 	$TMUX set-option -gu allow-program-status || exit 1
 }
 
+hook()
+{
+	# The hook runs when a report changes the status, including to clear
+	# it, but not for a repeated report, a report that is discarded or a
+	# clear when there is no status.
+	start_pane hook 80 5 ''
+	$TMUX set-option -g @log '' || exit 1
+	$TMUX set-hook -g pane-program-status "set-option -gF @log '#{@log}[#{hook_pane}:#{hook_program_state}:#{hook_program_kind}:#{hook_program_progress}:#{hook_program_name}:#{hook_program_title}:#{hook_program_message}]'" || exit 1
+	pane=$($TMUX display-message -p -t hook: '#{pane_id}')
+	body='state=blocked:kind=auth:progress=5:app=cc:title=dA==:msg=aGk='
+	$TMUX respawn-pane -k -t hook: "printf '\033]7501;state=clear\007\033]7501;$body\007\033]7501;$body\007\033]7501;state=future\007\033]7501;state=done\007\033]7501;state=clear\007\033]7501;state=clear\007'; $INPUT_HOLD" || exit 1
+	wait_for_output "[$pane:blocked:auth:5:cc:t:hi][$pane:done:::::][$pane:clear:::::]" $TMUX show-options -gv @log || exit 1
+	$TMUX set-hook -gu pane-program-status || exit 1
+}
+
 case ${1-all} in
-all) groups='fields titles lifecycle option' ;;
-fields|titles|lifecycle|option) groups=$1 ;;
+all) groups='fields titles lifecycle option hook' ;;
+fields|titles|lifecycle|option|hook) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do
