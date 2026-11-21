@@ -2803,16 +2803,16 @@ input_exit_osc(struct input_ctx *ictx)
 	}
 }
 
-/* Get program status message. */
+/* Get program status message or title. */
 static char *
-input_program_message(const char *value)
+input_program_message(const char *value, size_t max_encoded, int max_decoded)
 {
 	char	 encoded[2737];
 	u_char	 decoded[2049];
 	size_t	 len = strlen(value);
 	int	 size;
 
-	if (len > 2732)
+	if (len > max_encoded)
 		return (NULL);
 	memcpy(encoded, value, len);
 	if (strchr(value, '=') == NULL) {
@@ -2822,19 +2822,32 @@ input_program_message(const char *value)
 	encoded[len] = '\0';
 
 	size = b64_pton(encoded, decoded, sizeof decoded);
-	if (size == -1 || size > 2048 || memchr(decoded, '\0', size) != NULL)
+	if (size == -1 || size > max_decoded ||
+	    memchr(decoded, '\0', size) != NULL)
 		return (NULL);
 	decoded[size] = '\0';
 	return (clean_name(decoded, 1));
+}
+
+/* Has a program status string changed? */
+static int
+input_program_changed(const char *new, const char *old)
+{
+	if (new == NULL || old == NULL)
+		return (new != old);
+	return (strcmp(new, old) != 0);
 }
 
 /* Parse program status. */
 static void
 input_program_status(struct window_pane *wp, const char *p)
 {
-	char	*copy, *next, *key, *value, *end, *state = NULL, *name = NULL;
-	char	*message = NULL;
-	int	 changed = 0;
+	char		*copy, *next, *key, *value, *end, *state = NULL;
+	char		*name = NULL, *message = NULL, *title = NULL;
+	char		*kind = NULL, *progress = NULL;
+	const char	*errstr;
+	long long	 n;
+	int		 changed = 0;
 
 	copy = next = xstrdup(p);
 	while ((value = strsep(&next, ":")) != NULL) {
@@ -2865,9 +2878,18 @@ input_program_status(struct window_pane *wp, const char *p)
 			name = clean_name(value, 1);
 		} else if (strcmp(key, "msg") == 0) {
 			free(message);
-			message = input_program_message(value);
+			message = input_program_message(value, 2732, 2048);
 			if (message == NULL)
 				goto out;
+		} else if (strcmp(key, "title") == 0) {
+			free(title);
+			title = input_program_message(value, 256, 192);
+		} else if (strcmp(key, "kind") == 0) {
+			free(kind);
+			kind = xstrdup(value);
+		} else if (strcmp(key, "progress") == 0) {
+			free(progress);
+			progress = xstrdup(value);
 		}
 	}
 
@@ -2881,6 +2903,31 @@ input_program_status(struct window_pane *wp, const char *p)
 	    strcmp(state, "clear") != 0)
 		goto out;
 
+	/* An empty title is no title. */
+	if (title != NULL && *title == '\0') {
+		free(title);
+		title = NULL;
+	}
+
+	/* The kind only applies to blocked and must be one that is known. */
+	if (kind != NULL && (strcmp(state, "blocked") != 0 ||
+	    (strcmp(kind, "permission") != 0 &&
+	    strcmp(kind, "question") != 0 &&
+	    strcmp(kind, "auth") != 0))) {
+		free(kind);
+		kind = NULL;
+	}
+
+	/* Progress only applies to working and blocked and is 0 to 100. */
+	if (progress != NULL) {
+		n = strtonum(progress, 0, 100, &errstr);
+		free(progress);
+		progress = NULL;
+		if (errstr == NULL && (strcmp(state, "working") == 0 ||
+		    strcmp(state, "blocked") == 0))
+			xasprintf(&progress, "%lld", n);
+	}
+
 	if (strcmp(state, "clear") == 0) {
 		free(state);
 		state = NULL;
@@ -2888,25 +2935,16 @@ input_program_status(struct window_pane *wp, const char *p)
 		name = NULL;
 		free(message);
 		message = NULL;
+		free(title);
+		title = NULL;
 	}
 
-	if (state != NULL && wp->program_state == NULL)
-		changed = 1;
-	else if (state == NULL && wp->program_state != NULL)
-		changed = 1;
-	else if (state != NULL && strcmp(state, wp->program_state) != 0)
-		changed = 1;
-	if (name != NULL && wp->program_name == NULL)
-		changed = 1;
-	else if (name == NULL && wp->program_name != NULL)
-		changed = 1;
-	else if (name != NULL && strcmp(name, wp->program_name) != 0)
-		changed = 1;
-	if (message != NULL && wp->program_message == NULL)
-		changed = 1;
-	else if (message == NULL && wp->program_message != NULL)
-		changed = 1;
-	else if (message != NULL && strcmp(message, wp->program_message) != 0)
+	if (input_program_changed(state, wp->program_state) ||
+	    input_program_changed(name, wp->program_name) ||
+	    input_program_changed(message, wp->program_message) ||
+	    input_program_changed(title, wp->program_title) ||
+	    input_program_changed(kind, wp->program_kind) ||
+	    input_program_changed(progress, wp->program_progress))
 		changed = 1;
 	if (changed) {
 		window_pane_clear_program_status(wp, 1);
@@ -2917,6 +2955,12 @@ input_program_status(struct window_pane *wp, const char *p)
 		name = NULL;
 		wp->program_message = message;
 		message = NULL;
+		wp->program_title = title;
+		title = NULL;
+		wp->program_kind = kind;
+		kind = NULL;
+		wp->program_progress = progress;
+		progress = NULL;
 
 		server_status_window(wp->window);
 		server_redraw_window_borders(wp->window);
@@ -2926,6 +2970,9 @@ out:
 	free(state);
 	free(name);
 	free(message);
+	free(title);
+	free(kind);
+	free(progress);
 	free(copy);
 }
 

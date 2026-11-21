@@ -2020,9 +2020,15 @@ window_pane_clear_program_status(struct window_pane *wp, int all)
 	free(wp->program_state);
 	free(wp->program_name);
 	free(wp->program_message);
+	free(wp->program_title);
+	free(wp->program_kind);
+	free(wp->program_progress);
 	wp->program_state = NULL;
 	wp->program_name = NULL;
 	wp->program_message = NULL;
+	wp->program_title = NULL;
+	wp->program_kind = NULL;
+	wp->program_progress = NULL;
 }
 
 /* Close a pane prompt. */

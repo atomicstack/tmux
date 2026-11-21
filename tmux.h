@@ -1443,6 +1443,9 @@ struct window_pane {
 	char		*program_state;
 	char		*program_name;
 	char		*program_message;
+	char		*program_title;
+	char		*program_kind;
+	char		*program_progress;
 
 	struct grid_cell cached_gc;
 	struct grid_cell cached_active_gc;

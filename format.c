@@ -2728,6 +2728,15 @@ format_cb_pane_pb_state(struct format_tree *ft)
 	return (NULL);
 }
 
+/* Callback for pane_program_kind. */
+static void *
+format_cb_pane_program_kind(struct format_tree *ft)
+{
+	if (ft->wp == NULL || ft->wp->program_kind == NULL)
+		return (NULL);
+	return (xstrdup(ft->wp->program_kind));
+}
+
 /* Callback for pane_program_message. */
 static void *
 format_cb_pane_program_message(struct format_tree *ft)
@@ -2746,6 +2755,15 @@ format_cb_pane_program_name(struct format_tree *ft)
 	return (xstrdup(ft->wp->program_name));
 }
 
+/* Callback for pane_program_progress. */
+static void *
+format_cb_pane_program_progress(struct format_tree *ft)
+{
+	if (ft->wp == NULL || ft->wp->program_progress == NULL)
+		return (NULL);
+	return (xstrdup(ft->wp->program_progress));
+}
+
 /* Callback for pane_program_state. */
 static void *
 format_cb_pane_program_state(struct format_tree *ft)
@@ -2753,6 +2771,15 @@ format_cb_pane_program_state(struct format_tree *ft)
 	if (ft->wp == NULL || ft->wp->program_state == NULL)
 		return (NULL);
 	return (xstrdup(ft->wp->program_state));
+}
+
+/* Callback for pane_program_title. */
+static void *
+format_cb_pane_program_title(struct format_tree *ft)
+{
+	if (ft->wp == NULL || ft->wp->program_title == NULL)
+		return (NULL);
+	return (xstrdup(ft->wp->program_title));
 }
 
 /* Callback for pane_right. */
@@ -4091,14 +4118,23 @@ static const struct format_table_entry format_table[] = {
 	{ "pane_private_modes", FORMAT_TABLE_STRING,
 	  format_cb_pane_private_modes
 	},
+	{ "pane_program_kind", FORMAT_TABLE_STRING,
+	  format_cb_pane_program_kind
+	},
 	{ "pane_program_message", FORMAT_TABLE_STRING,
 	  format_cb_pane_program_message
 	},
 	{ "pane_program_name", FORMAT_TABLE_STRING,
 	  format_cb_pane_program_name
 	},
+	{ "pane_program_progress", FORMAT_TABLE_STRING,
+	  format_cb_pane_program_progress
+	},
 	{ "pane_program_state", FORMAT_TABLE_STRING,
 	  format_cb_pane_program_state
+	},
+	{ "pane_program_title", FORMAT_TABLE_STRING,
+	  format_cb_pane_program_title
 	},
 	{ "pane_right", FORMAT_TABLE_STRING,
 	  format_cb_pane_right
