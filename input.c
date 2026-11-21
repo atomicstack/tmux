@@ -1423,8 +1423,8 @@ input_esc_dispatch(struct input_ctx *ictx)
 
 	switch (entry->type) {
 	case INPUT_ESC_RIS:
-		if (ictx->wp != NULL && ictx->wp->program_state != NULL) {
-			window_pane_clear_program_status(ictx->wp, 1);
+		if (ictx->wp != NULL &&
+		    window_pane_clear_program_status(ictx->wp, 1)) {
 			server_status_window(ictx->wp->window);
 			server_redraw_window_borders(ictx->wp->window);
 		}
@@ -2838,12 +2838,53 @@ input_program_changed(const char *new, const char *old)
 	return (strcmp(new, old) != 0);
 }
 
-/* Fire a program status event. */
+/* Is this a valid program status ID? */
+static int
+input_program_id_valid(const char *id)
+{
+	const char	*cp;
+	u_int		 size = 0, depth = 1;
+
+	if (strlen(id) > 128)
+		return (0);
+	for (cp = id; *cp != '\0'; cp++) {
+		if (*cp == '/') {
+			if (size == 0 || ++depth > 8)
+				return (0);
+			size = 0;
+			continue;
+		}
+		if (!isalnum((u_char)*cp) && strchr("_.+-", *cp) == NULL)
+			return (0);
+		if (++size > 32)
+			return (0);
+	}
+	return (size != 0);
+}
+
+/*
+ * Fire a program status event for the pane (if ps is NULL) or an ID. The
+ * state is NULL if the status was cleared.
+ */
 static void
-input_fire_program_status_event(struct window_pane *wp, int clear)
+input_fire_program_status_event(struct window_pane *wp,
+    const struct program_status *ps)
 {
 	struct event_payload	*ep;
 	struct cmd_find_state	 fs;
+	struct program_status	 root;
+	const char		*name;
+
+	if (ps == NULL) {
+		memset(&root, 0, sizeof root);
+		root.state = wp->program_state;
+		root.name = wp->program_name;
+		root.message = wp->program_message;
+		root.title = wp->program_title;
+		root.kind = wp->program_kind;
+		root.progress = wp->program_progress;
+		ps = &root;
+	}
 
 	ep = event_payload_create();
 	cmd_find_from_pane(&fs, wp, 0);
@@ -2855,31 +2896,32 @@ input_fire_program_status_event(struct window_pane *wp, int clear)
 	event_payload_set_window(ep, "window", wp->window);
 	event_payload_set_pane(ep, "pane", wp);
 
-	if (clear)
+	if (ps->id != NULL)
+		event_payload_set_string(ep, "program_id", "%s", ps->id);
+	if (ps->state == NULL)
 		event_payload_set_string(ep, "program_state", "clear");
 	else {
-		event_payload_set_string(ep, "program_state", "%s",
-		    wp->program_state);
+		event_payload_set_string(ep, "program_state", "%s", ps->state);
+		if (ps->id != NULL)
+			name = window_pane_get_program_name(wp, ps->id);
+		else
+			name = ps->name;
+		if (name != NULL) {
+			event_payload_set_string(ep, "program_name", "%s",
+			    name);
+		}
 	}
-	if (wp->program_name != NULL) {
-		event_payload_set_string(ep, "program_name", "%s",
-		    wp->program_name);
-	}
-	if (wp->program_message != NULL) {
+	if (ps->message != NULL) {
 		event_payload_set_string(ep, "program_message", "%s",
-		    wp->program_message);
+		    ps->message);
 	}
-	if (wp->program_title != NULL) {
-		event_payload_set_string(ep, "program_title", "%s",
-		    wp->program_title);
-	}
-	if (wp->program_kind != NULL) {
-		event_payload_set_string(ep, "program_kind", "%s",
-		    wp->program_kind);
-	}
-	if (wp->program_progress != NULL) {
+	if (ps->title != NULL)
+		event_payload_set_string(ep, "program_title", "%s", ps->title);
+	if (ps->kind != NULL)
+		event_payload_set_string(ep, "program_kind", "%s", ps->kind);
+	if (ps->progress != NULL) {
 		event_payload_set_string(ep, "program_progress", "%s",
-		    wp->program_progress);
+		    ps->progress);
 	}
 
 	events_fire("pane-program-status", ep);
@@ -2892,7 +2934,8 @@ input_program_status(struct window_pane *wp, const char *p)
 	char		*copy, *next, *key, *value, *end, *state = NULL;
 	char		*name = NULL, *message = NULL, *title = NULL;
 	char		*kind = NULL, *progress = NULL;
-	const char	*errstr;
+	const char	*errstr, *id = NULL;
+	struct program_status	 ps;
 	long long	 n;
 	int		 changed = 0;
 
@@ -2904,10 +2947,11 @@ input_program_status(struct window_pane *wp, const char *p)
 		end = key + strlen(key);
 		while (end > key && isspace((u_char)end[-1]))
 			*--end = '\0';
-		if (strcmp(key, "id") == 0)
-			goto out;
-		if (value == NULL)
+		if (value == NULL) {
+			if (strcmp(key, "id") == 0)
+				goto out;
 			continue;
+		}
 
 		while (isspace((u_char)*value))
 			value++;
@@ -2915,7 +2959,9 @@ input_program_status(struct window_pane *wp, const char *p)
 		while (end > value && isspace((u_char)end[-1]))
 			*--end = '\0';
 
-		if (strcmp(key, "state") == 0) {
+		if (strcmp(key, "id") == 0)
+			id = value;
+		else if (strcmp(key, "state") == 0) {
 			free(state);
 			state = xstrdup(value);
 		} else if (strcmp(key, "app") == 0) {
@@ -2941,6 +2987,8 @@ input_program_status(struct window_pane *wp, const char *p)
 	}
 
 	if (state == NULL)
+		goto out;
+	if (id != NULL && !input_program_id_valid(id))
 		goto out;
 	if (strcmp(state, "idle") != 0 &&
 	    strcmp(state, "working") != 0 &&
@@ -2986,6 +3034,27 @@ input_program_status(struct window_pane *wp, const char *p)
 		title = NULL;
 	}
 
+	/* A report with an ID does not change the status of the pane. */
+	if (id != NULL) {
+		memset(&ps, 0, sizeof ps);
+		ps.id = (char *)id;
+		ps.state = state;
+		ps.name = name;
+		ps.message = message;
+		ps.title = title;
+		ps.kind = kind;
+		ps.progress = progress;
+		if (window_pane_set_program_status(wp, &ps)) {
+			input_fire_program_status_event(wp, &ps);
+			server_status_window(wp->window);
+			server_redraw_window_borders(wp->window);
+		}
+		goto out;
+	}
+
+	/* Clearing the status of the pane clears any with an ID as well. */
+	if (state == NULL && wp->program_status_count != 0)
+		changed = 1;
 	if (input_program_changed(state, wp->program_state) ||
 	    input_program_changed(name, wp->program_name) ||
 	    input_program_changed(message, wp->program_message) ||
@@ -2994,22 +3063,29 @@ input_program_status(struct window_pane *wp, const char *p)
 	    input_program_changed(progress, wp->program_progress))
 		changed = 1;
 	if (changed) {
-		window_pane_clear_program_status(wp, 1);
+		if (state == NULL)
+			window_pane_clear_program_status(wp, 1);
 
+		free(wp->program_state);
 		wp->program_state = state;
 		state = NULL;
+		free(wp->program_name);
 		wp->program_name = name;
 		name = NULL;
+		free(wp->program_message);
 		wp->program_message = message;
 		message = NULL;
+		free(wp->program_title);
 		wp->program_title = title;
 		title = NULL;
+		free(wp->program_kind);
 		wp->program_kind = kind;
 		kind = NULL;
+		free(wp->program_progress);
 		wp->program_progress = progress;
 		progress = NULL;
 
-		input_fire_program_status_event(wp, wp->program_state == NULL);
+		input_fire_program_status_event(wp, NULL);
 
 		server_status_window(wp->window);
 		server_redraw_window_borders(wp->window);
@@ -3025,7 +3101,7 @@ out:
 	free(copy);
 }
 
-/* Handle the OSC 7501 sequence for root program status. */
+/* Handle the OSC 7501 sequence for program status. */
 static void
 input_osc_7501(struct input_ctx *ictx, const char *p)
 {
@@ -3660,8 +3736,8 @@ input_osc_133(struct input_ctx *ictx, const char *p)
 			gl->flags |= GRID_LINE_START_PROMPT;
 		}
 		if (wp != NULL) {
-			if (*p == 'A' && wp->program_state != NULL) {
-				window_pane_clear_program_status(wp, 0);
+			if (*p == 'A' &&
+			    window_pane_clear_program_status(wp, 0)) {
 				server_status_window(wp->window);
 				server_redraw_window_borders(wp->window);
 			}

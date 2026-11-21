@@ -1115,6 +1115,22 @@ struct progress_bar {
 	int			progress;
 };
 
+/* Program status with an ID, OSC 7501. */
+struct program_status {
+	char				*id;
+
+	char				*state;
+	char				*name;
+	char				*message;
+	char				*title;
+	char				*kind;
+	char				*progress;
+
+	TAILQ_ENTRY(program_status)	 entry;
+};
+TAILQ_HEAD(program_statuses, program_status);
+#define PROGRAM_STATUS_LIMIT 255
+
 /* Virtual screen. */
 struct screen_sel;
 struct screen_titles;
@@ -1446,6 +1462,8 @@ struct window_pane {
 	char		*program_title;
 	char		*program_kind;
 	char		*program_progress;
+	struct program_statuses program_statuses;
+	u_int		 program_status_count;
 
 	struct grid_cell cached_gc;
 	struct grid_cell cached_active_gc;
@@ -3899,7 +3917,13 @@ void		 window_pane_set_prompt(struct window_pane *, struct client *,
 		     status_prompt_input_cb, prompt_free_cb, void *, int,
 		     enum prompt_type);
 void		 window_pane_clear_prompt(struct window_pane *);
-void		 window_pane_clear_program_status(struct window_pane *, int);
+int		 window_pane_clear_program_status(struct window_pane *, int);
+struct program_status *window_pane_get_program_status(struct window_pane *,
+		     const char *);
+int		 window_pane_set_program_status(struct window_pane *,
+		     const struct program_status *);
+const char	*window_pane_get_program_name(struct window_pane *,
+		     const char *);
 int		 window_pane_has_prompt(struct window_pane *);
 void		 window_pane_update_prompt(struct window_pane *, const char *,
 		     const char *);

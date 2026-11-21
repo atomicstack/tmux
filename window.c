@@ -1498,6 +1498,7 @@ window_pane_create(struct window *w, u_int sx, u_int sy, u_int hlimit)
 	wp->fd = -1;
 
 	TAILQ_INIT(&wp->modes);
+	TAILQ_INIT(&wp->program_statuses);
 
 	TAILQ_INIT (&wp->resize_queue);
 
@@ -2008,14 +2009,169 @@ window_pane_set_prompt(struct window_pane *wp, struct client *c,
 	window_fire_pane_prompt("pane-prompt-opened", wp, type);
 }
 
-/* Clear program status. */
-void
+/* Free the strings in a program status with an ID. */
+static void
+window_pane_free_program_status(struct program_status *ps)
+{
+	free(ps->id);
+	free(ps->state);
+	free(ps->name);
+	free(ps->message);
+	free(ps->title);
+	free(ps->kind);
+	free(ps->progress);
+}
+
+/* Remove a program status with an ID. */
+static void
+window_pane_remove_program_status(struct window_pane *wp,
+    struct program_status *ps)
+{
+	TAILQ_REMOVE(&wp->program_statuses, ps, entry);
+	wp->program_status_count--;
+	window_pane_free_program_status(ps);
+	free(ps);
+}
+
+/* Is this ID below a parent ID? */
+static int
+window_pane_program_status_below(const char *id, const char *parent)
+{
+	size_t	len = strlen(parent);
+
+	return (strncmp(id, parent, len) == 0 && id[len] == '/');
+}
+
+/* Get program status by ID. */
+struct program_status *
+window_pane_get_program_status(struct window_pane *wp, const char *id)
+{
+	struct program_status	*ps;
+
+	TAILQ_FOREACH(ps, &wp->program_statuses, entry) {
+		if (strcmp(ps->id, id) == 0)
+			return (ps);
+	}
+	return (NULL);
+}
+
+/* Are two program status strings different? */
+static int
+window_pane_program_differs(const char *a, const char *b)
+{
+	if (a == NULL || b == NULL)
+		return (a != b);
+	return (strcmp(a, b) != 0);
+}
+
+/*
+ * Set program status for an ID, or if the state is NULL clear it and any
+ * below it. Returns if anything was changed.
+ */
+int
+window_pane_set_program_status(struct window_pane *wp,
+    const struct program_status *new)
+{
+	struct program_status	*ps, *ps1;
+	int			 changed = 0;
+
+	if (new->state == NULL) {
+		TAILQ_FOREACH_SAFE(ps, &wp->program_statuses, entry, ps1) {
+			if (strcmp(ps->id, new->id) == 0 ||
+			    window_pane_program_status_below(ps->id, new->id)) {
+				window_pane_remove_program_status(wp, ps);
+				changed = 1;
+			}
+		}
+		return (changed);
+	}
+
+	/*
+	 * The list is kept in order of last use, so the first is the one to
+	 * remove if there are too many.
+	 */
+	ps = window_pane_get_program_status(wp, new->id);
+	if (ps != NULL) {
+		TAILQ_REMOVE(&wp->program_statuses, ps, entry);
+		TAILQ_INSERT_TAIL(&wp->program_statuses, ps, entry);
+		if (!window_pane_program_differs(new->state, ps->state) &&
+		    !window_pane_program_differs(new->name, ps->name) &&
+		    !window_pane_program_differs(new->message, ps->message) &&
+		    !window_pane_program_differs(new->title, ps->title) &&
+		    !window_pane_program_differs(new->kind, ps->kind) &&
+		    !window_pane_program_differs(new->progress, ps->progress))
+			return (0);
+		window_pane_free_program_status(ps);
+	} else {
+		if (wp->program_status_count == PROGRAM_STATUS_LIMIT) {
+			ps = TAILQ_FIRST(&wp->program_statuses);
+			window_pane_remove_program_status(wp, ps);
+		}
+		ps = xcalloc(1, sizeof *ps);
+		TAILQ_INSERT_TAIL(&wp->program_statuses, ps, entry);
+		wp->program_status_count++;
+	}
+
+	ps->id = xstrdup(new->id);
+	ps->state = xstrdup(new->state);
+	ps->name = (new->name != NULL) ? xstrdup(new->name) : NULL;
+	ps->message = (new->message != NULL) ? xstrdup(new->message) : NULL;
+	ps->title = (new->title != NULL) ? xstrdup(new->title) : NULL;
+	ps->kind = (new->kind != NULL) ? xstrdup(new->kind) : NULL;
+	ps->progress = (new->progress != NULL) ? xstrdup(new->progress) : NULL;
+	return (1);
+}
+
+/*
+ * Get the program name for an ID: its own if it has one, or that of the
+ * nearest ID above it, or of the pane.
+ */
+const char *
+window_pane_get_program_name(struct window_pane *wp, const char *id)
+{
+	struct program_status	*ps;
+	char			*copy, *cp;
+	const char		*name = NULL;
+
+	copy = xstrdup(id);
+	do {
+		ps = window_pane_get_program_status(wp, copy);
+		if (ps != NULL)
+			name = ps->name;
+		if ((cp = strrchr(copy, '/')) != NULL)
+			*cp = '\0';
+	} while (name == NULL && cp != NULL);
+	free(copy);
+
+	if (name == NULL)
+		name = wp->program_name;
+	return (name);
+}
+
+/*
+ * Clear program status, including any with an ID. Unless all is set, done
+ * and error are kept. Returns if anything was cleared.
+ */
+int
 window_pane_clear_program_status(struct window_pane *wp, int all)
 {
-	if (!all && wp->program_state != NULL) {
+	struct program_status	*ps, *ps1;
+	int			 cleared = 0;
+
+	TAILQ_FOREACH_SAFE(ps, &wp->program_statuses, entry, ps1) {
+		if (!all && (strcmp(ps->state, "done") == 0 ||
+		    strcmp(ps->state, "error") == 0))
+			continue;
+		window_pane_remove_program_status(wp, ps);
+		cleared = 1;
+	}
+
+	if (wp->program_state == NULL)
+		return (cleared);
+	if (!all) {
 		if (strcmp(wp->program_state, "done") == 0 ||
 		    strcmp(wp->program_state, "error") == 0)
-			return;
+			return (cleared);
 	}
 	free(wp->program_state);
 	free(wp->program_name);
@@ -2029,6 +2185,7 @@ window_pane_clear_program_status(struct window_pane *wp, int all)
 	wp->program_title = NULL;
 	wp->program_kind = NULL;
 	wp->program_progress = NULL;
+	return (1);
 }
 
 /* Close a pane prompt. */

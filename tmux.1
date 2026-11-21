@@ -6526,6 +6526,15 @@ they will be allowed even if the pane is invisible.
 Allow programs in the pane to report their status using the OSC 7501 escape
 sequence (\ee]7501;...\ee\e\e).
 If off, reports are ignored and the OSC 7501 query is not answered.
+A report with no ID sets the status of the pane, shown by the
+.Ar pane_program_*
+formats.
+A report with an ID is kept separately for up to 255 IDs (the least recently
+used is dropped if there are more); these are counted by
+.Ar pane_program_count
+and passed to the
+.Ic pane\-program\-status
+hook.
 .Pp
 .It Xo Ic allow\-rename
 .Op Cm on | off
@@ -6776,8 +6785,8 @@ Run when a pane exits a mode.
 .It pane\-moved
 Run when a pane is moved to another window.
 .It pane\-program\-status
-Run when a program in a pane changes its status using the OSC 7501 escape
-sequence.
+Run when a program in a pane changes its status, or the status for an ID,
+using the OSC 7501 escape sequence.
 .It pane\-prompt\-closed
 Run when a prompt in a pane is closed.
 .It pane\-prompt\-opened
@@ -7714,6 +7723,7 @@ The following variables are available, where appropriate:
 .It Li "pane_private_modes" Ta "" Ta "List of enabled DECSET private modes"
 .It Li "pane_pb_state" Ta "" Ta "Pane progress bar state, one of hidden, normal, error, indeterminate, paused (can be set by application)"
 .It Li "pane_pb_progress" Ta "" Ta "Pane progress bar progress percentage (can be set by application)"
+.It Li "pane_program_count" Ta "" Ta "Number of OSC 7501 program statuses, including those with an ID"
 .It Li "pane_program_kind" Ta "" Ta "OSC 7501 program kind if blocked: permission, question or auth"
 .It Li "pane_program_message" Ta "" Ta "OSC 7501 program message"
 .It Li "pane_program_name" Ta "" Ta "OSC 7501 program name"

@@ -116,9 +116,116 @@ hook()
 	$TMUX set-hook -gu pane-program-status || exit 1
 }
 
+check_count()
+{
+	actual=$($TMUX display-message -p -t "$1" '#{pane_program_state}|#{pane_program_count}') || exit 1
+	if [ "$actual" != "$2" ]; then
+		echo "FAIL: $1: expected <$2>, got <$actual>"
+		exit_status=1
+	fi
+}
+
+count()
+{
+	start_pane count 80 5 "$1"
+	check_count count: "$2"
+}
+
+records()
+{
+	count '' '|0'
+	count '\033]7501;state=idle\007' 'idle|1'
+	# A report with an ID is kept but does not change the pane status.
+	count '\033]7501;state=done:id=a\007' '|1'
+	count '\033]7501;state=idle\007\033]7501;state=done:id=a\007\033]7501;state=error: id = b/c \007' 'idle|3'
+	count '\033]7501;state=done:id=a\007\033]7501;state=working:id=a\007' '|1'
+	# An ID is up to eight segments of up to 32 characters.
+	segment=$(printf '%032d' 0)
+	count "\033]7501;state=done:id=1/2/3/4/5/6/7/8\007\033]7501;state=done:id=$segment/A_z.+-\007" '|2'
+	for id in 'a//b' '/a' 'a/' '1/2/3/4/5/6/7/8/9' 'job!1' 'a,b' "${segment}0" \
+	    "$segment/$segment/$segment/${segment}"; do
+		count "\033]7501;state=idle\007\033]7501;state=done:id=$id\007" 'idle|1'
+	done
+	# The last ID is used and a bad one discards the report.
+	count '\033]7501;state=done:id=a:id=b\007\033]7501;state=clear:id=a\007' '|1'
+	count '\033]7501;state=done:id=a:id=\007' '|0'
+	# Clear removes the ID and any below it; with no ID removes them all.
+	all='\033]7501;state=done\007\033]7501;state=done:id=a/b\007\033]7501;state=done:id=a\007\033]7501;state=done:id=ab\007'
+	count "$all" 'done|4'
+	count "$all\033]7501;state=clear:id=a\007" 'done|2'
+	count "$all\033]7501;state=clear:id=a/b\007" 'done|3'
+	count "$all\033]7501;state=clear:id=c\007" 'done|4'
+	count "$all\033]7501;state=clear\007" '|0'
+	count '\033]7501;state=done:id=a\007\033]7501;state=clear\007' '|0'
+}
+
+limit()
+{
+	# Only 255 IDs are kept and the least recently used is dropped. The
+	# pane status is not one of them.
+	seq='\033]7501;state=idle\007'
+	i=0
+	while [ "$i" -lt 255 ]; do
+		seq="$seq\\033]7501;state=idle:id=r$i\\007"
+		i=$((i + 1))
+	done
+	count "$seq" 'idle|256'
+	count "$seq\\033]7501;state=idle:id=new\\007" 'idle|256'
+	# r0 was dropped so clearing it changes nothing.
+	count "$seq\\033]7501;state=idle:id=new\\007\\033]7501;state=clear:id=r0\\007" 'idle|256'
+	# A repeated report still counts as use, so r1 is dropped instead.
+	count "$seq\\033]7501;state=idle:id=r0\\007\\033]7501;state=idle:id=new\\007\\033]7501;state=clear:id=r0\\007" 'idle|255'
+	count "$seq\\033]7501;state=idle:id=r0\\007\\033]7501;state=idle:id=new\\007\\033]7501;state=clear:id=r1\\007" 'idle|256'
+}
+
+record_lifecycle()
+{
+	all='\033]7501;state=working\007'
+	for state in idle working done blocked error; do
+		all="$all\033]7501;state=$state:id=$state\007"
+	done
+	count "$all" 'working|6'
+	count "$all\033]133;A\007" '|2'
+	count "$all\033]133;A\007\033]7501;state=clear:id=done\007" '|1'
+	count "$all\033]133;A\007\033]7501;state=clear:id=idle\007" '|2'
+	count "$all\033c" '|0'
+	count "$all\033[!p" 'working|6'
+	start_pane respawn 80 5 "$all"
+	$TMUX respawn-pane -k -t respawn: "printf '\033]2;respawned\007'; $INPUT_HOLD" || exit 1
+	wait_for_output respawned $TMUX display-message -p -t respawn: '#{pane_title}' || exit 1
+	check_count respawn: '|0'
+	start_pane dead 80 5 ''
+	$TMUX set-option -w -t dead: remain-on-exit on || exit 1
+	$TMUX respawn-pane -k -t dead: "printf '$all'" || exit 1
+	wait_for_output 1 $TMUX display-message -p -t dead: '#{pane_dead}' || exit 1
+	check_count dead: '|2'
+}
+
+record_hook()
+{
+	# The hook gets the ID and a name from the nearest ID above if the
+	# report has none.
+	start_pane hook 80 5 ''
+	$TMUX set-option -g @log '' || exit 1
+	$TMUX set-hook -g pane-program-status "set-option -gF @log '#{@log}[#{hook_program_id}:#{hook_program_state}:#{hook_program_kind}:#{hook_program_progress}:#{hook_program_name}:#{hook_program_title}:#{hook_program_message}]'" || exit 1
+	seq='\033]7501;state=working:id=x/y/z\007'
+	seq="$seq\\033]7501;state=idle:app=cc\\007"
+	seq="$seq\\033]7501;state=blocked:kind=auth:progress=5:title=dA==:msg=aGk=:id=x/y\\007"
+	seq="$seq\\033]7501;state=blocked:kind=auth:progress=5:title=dA==:msg=aGk=:id=x/y\\007"
+	seq="$seq\\033]7501;state=done:app=xx:id=x\\007"
+	seq="$seq\\033]7501;state=done:id=x/y/z\\007"
+	seq="$seq\\033]7501;state=done:app=zz:id=x/y/z\\007"
+	seq="$seq\\033]7501;state=clear:id=q\\007"
+	seq="$seq\\033]7501;state=clear:id=x/y\\007"
+	seq="$seq\\033]7501;state=clear\\007"
+	$TMUX respawn-pane -k -t hook: "printf '$seq'; $INPUT_HOLD" || exit 1
+	wait_for_output '[x/y/z:working:::::][:idle:::cc::][x/y:blocked:auth:5:cc:t:hi][x:done:::xx::][x/y/z:done:::xx::][x/y/z:done:::zz::][x/y:clear:::::][:clear:::::]' $TMUX show-options -gv @log || exit 1
+	$TMUX set-hook -gu pane-program-status || exit 1
+}
+
 case ${1-all} in
-all) groups='fields titles lifecycle option hook' ;;
-fields|titles|lifecycle|option|hook) groups=$1 ;;
+all) groups='fields titles lifecycle option hook records limit record_lifecycle record_hook' ;;
+fields|titles|lifecycle|option|hook|records|limit|record_lifecycle|record_hook) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do
