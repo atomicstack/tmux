@@ -2803,12 +2803,16 @@ input_exit_osc(struct input_ctx *ictx)
 	}
 }
 
-/* Get program status message or title. */
+/*
+ * Get program status message or title. This must be valid UTF-8 with no
+ * control characters (including tab and newline), which are not allowed
+ * rather than escaped.
+ */
 static char *
 input_program_message(const char *value, size_t max_encoded, int max_decoded)
 {
 	char	 encoded[2737];
-	u_char	 decoded[2049];
+	u_char	 decoded[2049], *cp;
 	size_t	 len = strlen(value);
 	int	 size;
 
@@ -2826,7 +2830,19 @@ input_program_message(const char *value, size_t max_encoded, int max_decoded)
 	    memchr(decoded, '\0', size) != NULL)
 		return (NULL);
 	decoded[size] = '\0';
-	return (clean_name(decoded, 1));
+
+	/* C1 control characters are valid UTF-8, 0xc2 then 0x80 to 0x9f. */
+	if (!utf8_isvalid(decoded))
+		return (NULL);
+	for (cp = decoded; *cp != '\0'; cp++) {
+		if (cp[0] < 0x20 || cp[0] == 0x7f)
+			return (NULL);
+		if (cp[0] == 0xc2 && cp[1] >= 0x80 && cp[1] <= 0x9f)
+			return (NULL);
+		if (cp[0] == '#' && cp[1] == '(')
+			cp[0] = '_';
+	}
+	return (xstrdup(decoded));
 }
 
 /* Has a program status string changed? */

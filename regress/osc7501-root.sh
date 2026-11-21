@@ -101,12 +101,15 @@ validation()
 	report 'state=done:app=cln\000kr:state=wo\011rking:msg=aGVsbG8=' 'working|clnkr|hello'
 	report 'state=idle:kind=anything:title=AA==:progress=no' 'idle||'
 	report 'state=done:msg=' 'done||'
-	report 'state=done:msg=Cgk=' 'done||\n\t'
 	report 'state=done:app=#(name):msg=Iyhtc2cp' 'done|_(name)|_(msg)'
 	for body in 'state=working:msg=_' 'state=working:msg=A' 'state=working:msg=TQ=' \
 	    'state=working:msg=AA==' 'state=working:msg=YQBi' 'state=working:msg=fw==' \
 	    'state=working:msg=wK8=' 'state=working:msg=7aCA' 'state=working:msg=4pg=' \
-	    'state=working:msg=AA==:msg=b2s='; do reject "$body"; done
+	    'state=working:msg=AA==:msg=b2s=' 'state=working:msg=Cgk=' \
+	    'state=working:msg=YQpi' 'state=working:msg=YQli' \
+	    'state=working:msg=YRti' 'state=working:msg=YcKbYg=='; do
+		reject "$body"
+	done
 	report 'state=working:abcdefghijklmnopq=x' 'working||'
 	app=$(printf '%032d' 0)
 	report "state=done:app=$app" "done|$app|"
@@ -124,7 +127,7 @@ formats()
 {
 	start_pane empty 80 5 ''
 	check_status empty: '||'
-	report 'state=done:msg=4piDICJcIiAje3BhbmVfaWR9' 'done||☃ "\\" #{pane_id}'
+	report 'state=done:msg=4piDICJcIiAje3BhbmVfaWR9' 'done||☃ "\" #{pane_id}'
 }
 
 lifecycle()
