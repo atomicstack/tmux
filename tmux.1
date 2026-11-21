@@ -6520,6 +6520,13 @@ If set to
 .Cm all ,
 they will be allowed even if the pane is invisible.
 .Pp
+.It Xo Ic allow\-program\-status
+.Op Cm on | off
+.Xc
+Allow programs in the pane to report their status using the OSC 7501 escape
+sequence (\ee]7501;...\ee\e\e).
+If off, reports are ignored and the OSC 7501 query is not answered.
+.Pp
 .It Xo Ic allow\-rename
 .Op Cm on | off
 .Xc

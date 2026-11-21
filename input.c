@@ -2980,10 +2980,15 @@ out:
 static void
 input_osc_7501(struct input_ctx *ictx, const char *p)
 {
+	struct window_pane	*wp = ictx->wp;
+
+	if (wp != NULL &&
+	    !options_get_number(wp->options, "allow-program-status"))
+		return;
 	if (strcmp(p, "?") == 0)
 		input_reply(ictx, 1, "\033]7501;?\033\\");
-	else if (ictx->wp != NULL)
-		input_program_status(ictx->wp, p);
+	else if (wp != NULL)
+		input_program_status(wp, p);
 }
 
 /* APC string started. */

@@ -81,9 +81,29 @@ lifecycle()
 	check_status respawn: '|||'
 }
 
+option()
+{
+	REPLY=$(mktemp)
+	start_pane option 80 5 ''
+	$TMUX set-option -g allow-program-status off || exit 1
+	$TMUX respawn-pane -k -t option: "stty raw -echo min 0 time 10; printf '\033]7501;state=working\007\033]7501;?\007\033[5n'; dd bs=1 count=4 2>/dev/null >'$REPLY'; printf '\033]2;query-done\007'; $INPUT_HOLD" || exit 1
+	wait_for_output query-done $TMUX display-message -p -t option: '#{pane_title}' || exit 1
+	printf '\033[0n' >"$EXP"
+	cp "$REPLY" "$TMP"
+	rm -f "$REPLY"
+	cmp -s "$TMP" "$EXP" || fail 'option off reply'
+	check_status option: '|||'
+	# The option does not remove a status that is already set.
+	$TMUX set-option -g allow-program-status on || exit 1
+	start_pane option 80 5 '\033]7501;state=working\007'
+	$TMUX set-option -p -t option: allow-program-status off || exit 1
+	check_status option: 'working|||'
+	$TMUX set-option -gu allow-program-status || exit 1
+}
+
 case ${1-all} in
-all) groups='fields titles lifecycle' ;;
-fields|titles|lifecycle) groups=$1 ;;
+all) groups='fields titles lifecycle option' ;;
+fields|titles|lifecycle|option) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do
