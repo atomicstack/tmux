@@ -30,9 +30,9 @@ reject()
 
 query()
 {
-	start_cmd query 80 5 "stty raw -echo min 0 time 10; printf '\033]7501;?\007\033]7501;?\033\\\\'; printf '\033[5n'; dd bs=1 count=24 2>/dev/null >'$REPLY'; printf '\033]2;query-done\007'; $INPUT_HOLD"
+	start_cmd query 80 5 "stty raw -echo min 0 time 10; printf '\033]7501;?\007\033]7501;?\033\\\\'; printf '\033[5n'; dd bs=1 count=23 2>/dev/null >'$REPLY'; printf '\033]2;query-done\007'; $INPUT_HOLD"
 	wait_for_output query-done $TMUX display-message -p -t query: '#{pane_title}' || exit 1
-	printf '\033]7501;?\033\\\033]7501;?\033\\\033[0n' >"$EXP"
+	printf '\033]7501;?\007\033]7501;?\033\\\033[0n' >"$EXP"
 	cp "$REPLY" "$TMP"
 	cmp -s "$TMP" "$EXP" || fail 'query replies'
 	check_status query: '||'

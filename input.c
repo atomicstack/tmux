@@ -3183,9 +3183,14 @@ input_osc_7501(struct input_ctx *ictx, const char *p)
 	if (strlen(p) > limit)
 		return;
 
-	if (strcmp(p, "?") == 0)
-		input_reply(ictx, 1, "\033]7501;?\033\\");
-	else if (wp != NULL)
+	if (strcmp(p, "?") == 0) {
+		if (ictx->input_end == INPUT_END_BEL)
+			input_reply(ictx, 1, "\033]7501;?\007");
+		else
+			input_reply(ictx, 1, "\033]7501;?\033\\");
+		return;
+	}
+	if (wp != NULL)
 		input_program_status(wp, p);
 }
 
