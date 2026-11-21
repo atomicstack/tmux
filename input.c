@@ -2993,6 +2993,8 @@ input_program_status(struct window_pane *wp, const char *p)
 		} else if (strcmp(key, "title") == 0) {
 			free(title);
 			title = input_program_message(value, 256, 192);
+			if (title == NULL)
+				goto out;
 		} else if (strcmp(key, "kind") == 0) {
 			free(kind);
 			kind = xstrdup(value);

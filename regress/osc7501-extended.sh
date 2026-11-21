@@ -20,6 +20,12 @@ report()
 	check_status report: "$2"
 }
 
+reject()
+{
+	start_pane reject 80 5 "\033]7501;state=idle:title=b2s=\007\033]7501;$1\007"
+	check_status reject: 'idle|||ok'
+}
+
 fields()
 {
 	report 'state=blocked:kind=permission:progress=10:title=ZGVwbG95' 'blocked|permission|10|deploy'
@@ -54,16 +60,18 @@ titles()
 	report 'state=done:title=ZGVwbG8' 'done|||deplo'
 	report 'state=done:title=aMOpbGxv' 'done|||héllo'
 	report 'state=done:title=IyhlY2hvIGhpKQ==' 'done|||_(echo hi)'
-	# A title that is empty, does not decode or is too long is ignored.
-	for title in '' '_' 'A' 'AA==' '/w=='; do
-		report "state=done:title=$title" 'done|||'
+	report 'state=done:title=' 'done|||'
+	# A title that does not decode, has a control character or is too long
+	# discards the report.
+	for title in '_' 'A' 'AA==' '/w==' 'YQpi' 'YQli' 'YX9i' 'YcKbYg=='; do
+		reject "state=done:title=$title"
 	done
 	decoded=$(printf '%192s' '' | tr ' ' a)
 	encoded=$(printf '%s' "$decoded" | base64 | tr -d '\n')
 	report "state=done:title=$encoded" "done|||$decoded"
 	encoded=$(printf '%sx' "$decoded" | base64 | tr -d '\n')
-	report "state=done:title=$encoded" 'done|||'
-	report "state=done:title=$(printf '%0257d' 0)" 'done|||'
+	reject "state=done:title=$encoded"
+	reject "state=done:title=$(printf '%0257d' 0)"
 }
 
 lifecycle()
