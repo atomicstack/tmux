@@ -7413,10 +7413,11 @@ Within the loop
 .Ql program_name ,
 .Ql program_message ,
 .Ql program_title ,
-.Ql program_kind
-and
+.Ql program_kind ,
 .Ql program_progress
-are available.
+and
+.Ql program_time
+(the time of the last report, even if it changed nothing) are available.
 For each, two comma-separated formats may be given:
 the second is used for the current window, active pane, or active session.
 For example, to get a list of windows formatted like the status line:
@@ -7743,6 +7744,7 @@ The following variables are available, where appropriate:
 .It Li "pane_program_name" Ta "" Ta "OSC 7501 program name"
 .It Li "pane_program_progress" Ta "" Ta "OSC 7501 program progress percentage if working or blocked"
 .It Li "pane_program_state" Ta "" Ta "OSC 7501 program state: idle, working, done, blocked or error"
+.It Li "pane_program_time" Ta "" Ta "Time of last OSC 7501 report for the pane, even if nothing changed"
 .It Li "pane_program_title" Ta "" Ta "OSC 7501 program title"
 .It Li "pane_right" Ta "" Ta "Right of pane"
 .It Li "pane_search_string" Ta "" Ta "Last search string in copy mode"

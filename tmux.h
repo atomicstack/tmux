@@ -1125,6 +1125,7 @@ struct program_status {
 	char				*title;
 	char				*kind;
 	char				*progress;
+	time_t				 time;
 
 	TAILQ_ENTRY(program_status)	 entry;
 };
@@ -1462,6 +1463,7 @@ struct window_pane {
 	char		*program_title;
 	char		*program_kind;
 	char		*program_progress;
+	time_t		 program_time;
 	struct program_statuses program_statuses;
 	u_int		 program_status_count;
 

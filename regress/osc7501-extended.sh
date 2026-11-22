@@ -281,6 +281,40 @@ exited()
 	check_count exited: '|1'
 }
 
+report_time()
+{
+	# Every report sets the time, even one that changes nothing else and
+	# so does not run the hook.
+	start_pane times 80 5 ''
+	[ -z "$($TMUX display-message -p -t times: '#{pane_program_time}')" ] || fail 'time with no status'
+	$TMUX set-option -g @log '' || exit 1
+	$TMUX set-hook -g pane-program-status "set-option -gF @log '#{@log}[#{hook_program_id}:#{hook_program_state}:#{?hook_program_time,t,}]'" || exit 1
+	body='\033]7501;state=working\007\033]7501;state=working:id=a\007'
+	$TMUX respawn-pane -k -t times: "printf '$body\033]2;first\007'; $TMUX wait-for times; printf '$body\033]2;second\007'; $TMUX wait-for times; printf '\033]7501;state=clear\007\033]2;third\007'; $INPUT_HOLD" || exit 1
+	wait_for_output first $TMUX display-message -p -t times: '#{pane_title}' || exit 1
+	before=$($TMUX display-message -p -t times: '#{pane_program_time}')
+	set -- $($TMUX display-message -p -t times: '#{J:#{program_time} }')
+	if [ -z "$before" ] || [ $# -ne 2 ] || [ "$1" -lt "$before" ] || [ "$2" -lt "$before" ]; then
+		echo "FAIL: first times <$before> <$*>"
+		exit_status=1
+	fi
+	sleep 1.1
+	$TMUX wait-for -S times || exit 1
+	wait_for_output second $TMUX display-message -p -t times: '#{pane_title}' || exit 1
+	after=$($TMUX display-message -p -t times: '#{pane_program_time}')
+	set -- $($TMUX display-message -p -t times: '#{J:#{program_time} }')
+	if [ -z "$after" ] || [ "$after" -le "$before" ] || [ $# -ne 2 ] || [ "$1" -le "$before" ] || [ "$2" -le "$before" ]; then
+		echo "FAIL: second times <$before> <$after> <$*>"
+		exit_status=1
+	fi
+	$TMUX wait-for -S times || exit 1
+	wait_for_output third $TMUX display-message -p -t times: '#{pane_title}' || exit 1
+	wait_for_output '[:working:t][a:working:t][:clear:]' $TMUX show-options -gv @log || exit 1
+	actual=$($TMUX display-message -p -t times: '<#{pane_program_time}#{J:#{program_time}}>')
+	[ "$actual" = '<>' ] || fail "times after clear $actual"
+	$TMUX set-hook -gu pane-program-status || exit 1
+}
+
 loop()
 {
 	format='#{J:[#{loop_index}#{?loop_last_flag,*,}:#{program_id}:#{program_state}:#{program_kind}:#{program_progress}:#{program_name}:#{program_title}:#{program_message}:#{pane_id}]}'
@@ -313,8 +347,8 @@ loop()
 }
 
 case ${1-all} in
-all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook exited loop' ;;
-fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook|exited|loop) groups=$1 ;;
+all) groups='fields titles lifecycle syntax limits option hook records limit record_lifecycle record_hook exited report_time loop' ;;
+fields|titles|lifecycle|syntax|limits|option|hook|records|limit|record_lifecycle|record_hook|exited|report_time|loop) groups=$1 ;;
 *) echo "unknown group: $1" >&2; exit 1 ;;
 esac
 for group in $groups; do

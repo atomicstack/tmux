@@ -2066,7 +2066,7 @@ window_pane_program_differs(const char *a, const char *b)
 
 /*
  * Set program status for an ID, or if the state is NULL clear it and any
- * below it. Returns if anything was changed.
+ * below it. Returns if anything was changed other than the time.
  */
 int
 window_pane_set_program_status(struct window_pane *wp,
@@ -2094,6 +2094,7 @@ window_pane_set_program_status(struct window_pane *wp,
 	if (ps != NULL) {
 		TAILQ_REMOVE(&wp->program_statuses, ps, entry);
 		TAILQ_INSERT_TAIL(&wp->program_statuses, ps, entry);
+		ps->time = new->time;
 		if (!window_pane_program_differs(new->state, ps->state) &&
 		    !window_pane_program_differs(new->name, ps->name) &&
 		    !window_pane_program_differs(new->message, ps->message) &&
@@ -2119,6 +2120,7 @@ window_pane_set_program_status(struct window_pane *wp,
 	ps->title = (new->title != NULL) ? xstrdup(new->title) : NULL;
 	ps->kind = (new->kind != NULL) ? xstrdup(new->kind) : NULL;
 	ps->progress = (new->progress != NULL) ? xstrdup(new->progress) : NULL;
+	ps->time = new->time;
 	return (1);
 }
 
@@ -2185,6 +2187,7 @@ window_pane_clear_program_status(struct window_pane *wp, int all)
 	wp->program_title = NULL;
 	wp->program_kind = NULL;
 	wp->program_progress = NULL;
+	wp->program_time = 0;
 	return (1);
 }
 

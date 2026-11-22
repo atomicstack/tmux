@@ -2788,6 +2788,21 @@ format_cb_pane_program_state(struct format_tree *ft)
 	return (xstrdup(ft->wp->program_state));
 }
 
+/* Callback for pane_program_time. */
+static void *
+format_cb_pane_program_time(struct format_tree *ft)
+{
+	struct window_pane	*wp = ft->wp;
+	static struct timeval	 tv;
+
+	if (wp != NULL && wp->program_time != 0) {
+		tv.tv_sec = wp->program_time;
+		tv.tv_usec = 0;
+		return (&tv);
+	}
+	return (NULL);
+}
+
 /* Callback for pane_program_title. */
 static void *
 format_cb_pane_program_title(struct format_tree *ft)
@@ -4150,6 +4165,9 @@ static const struct format_table_entry format_table[] = {
 	},
 	{ "pane_program_state", FORMAT_TABLE_STRING,
 	  format_cb_pane_program_state
+	},
+	{ "pane_program_time", FORMAT_TABLE_TIME,
+	  format_cb_pane_program_time
 	},
 	{ "pane_program_title", FORMAT_TABLE_STRING,
 	  format_cb_pane_program_title
@@ -5990,6 +6008,7 @@ format_loop_add_program(struct format_expand_state *es, const char *fmt,
 	struct format_expand_state	 next;
 	const char			*name = ps->name;
 	char				*expanded;
+	struct timeval			 tv;
 
 	format_log(es, "program loop: %s", ps->id);
 	nft = format_create(ft->client, ft->item, FORMAT_PANE|ft->wp->id,
@@ -6012,6 +6031,11 @@ format_loop_add_program(struct format_expand_state *es, const char *fmt,
 		format_add(nft, "program_kind", "%s", ps->kind);
 	if (ps->progress != NULL)
 		format_add(nft, "program_progress", "%s", ps->progress);
+	if (ps->time != 0) {
+		tv.tv_sec = ps->time;
+		tv.tv_usec = 0;
+		format_add_tv(nft, "program_time", &tv);
+	}
 
 	format_defaults(nft, ft->c, ft->s, ft->wl, ft->wp);
 	format_copy_state(&next, es, 0);
@@ -6058,6 +6082,7 @@ format_loop_programs(struct format_expand_state *es, const char *fmt)
 		root.title = wp->program_title;
 		root.kind = wp->program_kind;
 		root.progress = wp->program_progress;
+		root.time = wp->program_time;
 		l[n++] = &root;
 	}
 	TAILQ_FOREACH(ps, &wp->program_statuses, entry)

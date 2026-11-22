@@ -2933,6 +2933,7 @@ input_fire_program_status_event(struct window_pane *wp,
 		root.title = wp->program_title;
 		root.kind = wp->program_kind;
 		root.progress = wp->program_progress;
+		root.time = wp->program_time;
 		ps = &root;
 	}
 
@@ -2973,6 +2974,8 @@ input_fire_program_status_event(struct window_pane *wp,
 		event_payload_set_string(ep, "program_progress", "%s",
 		    ps->progress);
 	}
+	if (ps->state != NULL && ps->time != 0)
+		event_payload_set_time(ep, "program_time", ps->time);
 
 	events_fire("pane-program-status", ep);
 }
@@ -3107,6 +3110,7 @@ input_program_status(struct window_pane *wp, const char *p)
 		ps.title = title;
 		ps.kind = kind;
 		ps.progress = progress;
+		ps.time = time(NULL);
 		if (window_pane_set_program_status(wp, &ps)) {
 			input_fire_program_status_event(wp, &ps);
 			server_status_window(wp->window);
@@ -3125,6 +3129,13 @@ input_program_status(struct window_pane *wp, const char *p)
 	    input_program_changed(kind, wp->program_kind) ||
 	    input_program_changed(progress, wp->program_progress))
 		changed = 1;
+
+	/*
+	 * The time is set by every report, even if nothing else has changed,
+	 * so it can be used to see if a program is still sending them.
+	 */
+	if (state != NULL)
+		wp->program_time = time(NULL);
 	if (changed) {
 		if (state == NULL)
 			window_pane_clear_program_status(wp, 1);
