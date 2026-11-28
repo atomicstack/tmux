@@ -22,6 +22,17 @@ core
 etc/
 fuzz/*-fuzzer
 regress/logs/
+regress/mcp-driver
+regress/mcp.py.log
+regress/mcp.py.trs
+regress/mcp-topics.py.log
+regress/mcp-topics.py.trs
+regress/codex-topic.py.log
+regress/codex-topic.py.trs
+test-suite.log
+tmux-*.tar.gz
 tags
 tmux
 tmux.1.*
+
+__pycache__/

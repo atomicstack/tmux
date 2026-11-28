@@ -64,6 +64,8 @@ struct input_request;
 struct input_requests;
 struct job;
 struct json_node;
+struct mcp_state;
+struct mcp_output;
 struct menu_data;
 struct mode_tree_data;
 struct mouse_event;
@@ -1437,6 +1439,7 @@ struct window_pane {
 	struct cmdq_item *wait_item;
 	struct spawn_editor_state *editor;
 
+	struct mcp_output *mcp_output;
 	uint64_t	 output_generation;
 	time_t		 last_output_time;
 	time_t		 last_prompt_time;
@@ -2344,6 +2347,8 @@ struct client {
 	struct cmdq_list	*queue;
 
 	struct control_state	*control_state;
+	struct mcp_state	*mcp_state;
+	char			*mcp_target;
 	u_int			 pause_age;
 
 	pid_t			 pid;
@@ -2440,6 +2445,7 @@ struct client {
 #define CLIENT_NO_DETACH_ON_DESTROY 0x8000000000ULL
 #define CLIENT_CONTROL_DISCARD 0x10000000000ULL
 #define CLIENT_SIDESTATUSOFF 0x20000000000ULL
+#define CLIENT_MCP 0x40000000000ULL
 #define CLIENT_ALLREDRAWFLAGS		\
 	(CLIENT_REDRAWWINDOW|		\
 	 CLIENT_REDRAWSTATUS|		\
@@ -2712,6 +2718,7 @@ extern struct environ	*global_environ;
 extern struct timeval	 start_time;
 extern const char	*socket_path;
 extern const char	*shell_command;
+extern const char	*mcp_target;
 extern int		 ptm_fd;
 extern const char	*shell_command;
 int		 checkshell(const char *);
@@ -4193,6 +4200,18 @@ void	monitor_add(struct monitor_set *, const char *, enum monitor_type, int,
 void	monitor_remove(struct monitor_set *, const char *);
 u_int	monitor_get_fire_count(struct monitor_set *, const char *);
 time_t	monitor_get_fire_time(struct monitor_set *, const char *);
+
+/* mcp-output.c */
+void mcp_output_enable(struct window_pane *);
+void mcp_output_record(struct window_pane *, const void *, size_t);
+uint64_t mcp_output_end(struct window_pane *);
+const u_char *mcp_output_data(struct window_pane *, size_t *);
+void mcp_output_free(struct window_pane *);
+
+/* mcp.c */
+void	mcp_start(struct client *);
+void	mcp_stop(struct client *);
+int	mcp_all_done(struct client *);
 
 /* control.c */
 void	control_discard(struct client *);

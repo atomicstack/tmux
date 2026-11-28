@@ -452,6 +452,9 @@ server_client_lost(struct client *c)
 
 	if (c->flags & CLIENT_CONTROL)
 		control_stop(c);
+	if (c->flags & CLIENT_MCP)
+		mcp_stop(c);
+	free(c->mcp_target);
 	if (c->flags & CLIENT_TERMINAL)
 		tty_free(&c->tty);
 	free(c->ttyname);
@@ -2481,6 +2484,10 @@ server_client_check_exit(struct client *c, int force)
 		return;
 	if (~c->flags & CLIENT_EXIT)
 		return;
+	if (!force && c->mcp_state != NULL && !mcp_all_done(c)) {
+		server_client_start_exit_timer(c);
+		return;
+	}
 
 	if ((c->flags & CLIENT_CONTROL) && c->control_state != NULL) {
 		if (force)
@@ -2920,6 +2927,17 @@ server_client_command_done(struct cmdq_item *item, __unused void *data)
 	return (CMD_RETURN_NORMAL);
 }
 
+/* Start MCP after the initial client's configuration barrier. */
+static enum cmd_retval
+server_client_start_mcp(struct cmdq_item *item, __unused void *data)
+{
+	struct client *c = cmdq_get_client(item);
+
+	if (!(c->flags & (CLIENT_DEAD|CLIENT_EXIT)))
+		mcp_start(c);
+	return (CMD_RETURN_NORMAL);
+}
+
 /* Handle command message. */
 static int
 server_client_dispatch_command(struct client *c, struct imsg *imsg)
@@ -2951,6 +2969,20 @@ server_client_dispatch_command(struct client *c, struct imsg *imsg)
 	}
 
 	argc = data.argc;
+	if (c->flags & CLIENT_MCP) {
+		if ((argc != 1 && argc != 2) || strcmp(argv[0], "start-mcp") != 0 ||
+		    c->mcp_state != NULL) {
+			cause = xstrdup("invalid MCP startup command");
+			goto error;
+		}
+		if (argc == 2) {
+			free(c->mcp_target);
+			c->mcp_target = xstrdup(argv[1]);
+		}
+		cmd_free_argv(argc, argv);
+		cmdq_append(c, cmdq_get_callback(server_client_start_mcp, NULL));
+		return (0);
+	}
 	if (argc == 0) {
 		new_item = cmdq_get_callback(server_client_default_command,
 		    NULL);
@@ -3111,7 +3143,12 @@ server_client_dispatch_identify(struct client *c, struct imsg *imsg)
 	c->out_fd = dup(c->fd);
 #endif
 
-	if (c->flags & CLIENT_CONTROL)
+	if (c->flags & CLIENT_MCP) {
+		if ((c->flags & (CLIENT_CONTROL|CLIENT_CONTROLCONTROL)) ||
+		    c->fd == -1 || c->out_fd == -1)
+			return (-1);
+		/* Keep stdin and stdout for the MCP startup command. */
+	} else if (c->flags & CLIENT_CONTROL)
 		control_start(c);
 	else if (c->fd != -1) {
 		if (tty_init(&c->tty, c) != 0) {

@@ -1,0 +1,256 @@
+# Native tmux MCP usage
+
+The native MCP mode lets an agent inspect and operate tmux while keeping
+its topic session explicit. The MCP application launches a `tmux -M`
+client over stdio; that client connects to the existing tmux server through
+its normal Unix socket. Several MCP applications can share one server.
+
+## One terminal tab per topic
+
+A server socket identifies a server containing sessions. Each terminal tab
+in this workflow owns a topic session. That session contains windows and
+panes. The last focused terminal is never a default target for MCP actions.
+
+The initialization response explains this model to the agent. `get_context`
+returns the server socket, server PID, stable home session ID, session name,
+topic, directory, launching pane when identifiable, and selected window and
+pane. Every successful tool result includes the home context; targeted
+results also identify the session, window and pane actually used.
+
+A connection binds its home session once. The launching environment is
+accepted only when `TMUX` identifies this exact socket and server process,
+and `TMUX_PANE` belongs solely to the indicated session. A moved or shared
+pane, a different server, or missing context does not cause a guess.
+
+For an MCP application launched inside the topic's tmux pane, use:
+
+```sh
+/path/to/tmux -N -M
+```
+
+For an application launched elsewhere, explicitly identify the session:
+
+```sh
+/path/to/tmux -N -M -t topic-one
+```
+
+A quoted stable ID such as `-t '$0'` also works. Names are resolved once;
+renaming the session does not redirect the connection. If the session
+exits, the home ID stays fixed and ordinary operations fail until the client
+reconnects or explicitly requests another session for that operation.
+
+An unbound connection can discover sessions with `list_sessions` and bind
+once with `bind_session`. It cannot accidentally create work in a session
+chosen by global focus. An explicitly invalid startup target is reported
+in `get_context`.
+
+Optionally set a human-readable topic label using normal tmux options:
+
+```sh
+tmux set-option -t topic-one @topic 'Compiler performance investigation'
+```
+
+These are MCP subprocess launch commands, not background services to start
+manually. EOF closes the MCP connection after replies drain. Ctrl+D sends
+EOF when testing interactively. A newly built MCP client also handles
+Ctrl+C/SIGINT by exiting with status 130, leaving sessions running.
+
+## Codex trial launcher
+
+`scripts/codex-topic` launches Codex with a per-run `topic_tmux` MCP entry.
+It checks the actual tmux server PID and the launching pane's session
+membership, then pins the MCP command to that exact socket and stable
+session ID. No global Codex configuration is changed. Other Codex arguments,
+including `resume`, are forwarded normally.
+
+From the tmux source checkout, start a session using the MCP-capable build
+on a separate development socket:
+
+```sh
+./tmux -L mcp-codex new-session -A -s mcp-dev
+```
+
+Inside it, resume this conversation from its original working directory:
+
+```sh
+cd /path/to/your/tmux-checkout
+./scripts/codex-topic resume
+```
+
+Select this conversation in the resume picker. The first check after resuming
+is to call the `topic_tmux` server's `get_context` tool and confirm its socket,
+home session and selected pane. This validates the real Codex integration
+before using action tools. `scripts/codex-topic --check` shows Codex's parsed
+MCP entry without starting an agent.
+
+The launcher uses Codex's command-line configuration overrides. Its MCP tool
+timeout is 330 seconds so the server's supported five-minute waits fit inside
+it. It preserves the user's model and approval settings.
+
+## Agent instructions and shell fallback
+
+The MCP initialization instructions and tool descriptions teach the session
+model to connected agents. Prefer these tools for tmux operations. Their
+guards apply to MCP calls; an agent that invokes bare tmux commands through
+a separate shell can still use tmux's ordinary implicit targeting.
+
+For that fallback, use `get_context` first and pass both the reported socket
+and an explicit stable session target. For example:
+
+```sh
+tmux -S /path/from/get_context new-window -d -t '$0:' -c /absolute/project
+```
+
+The socket chooses the server; the quoted `$0:` chooses the topic session
+inside it. Do not infer either from whichever terminal was active last.
+
+## Intentional cross-session work
+
+A fixed home is a useful default, not a ban on working elsewhere. Most tools
+accept an optional `session_id`. If it differs from home, also supply
+`allow_cross_session: true`. Both fields are needed to choose another topic.
+A window or pane must belong to the operation session.
+
+For example, a `tools/call` request can deliberately create work elsewhere:
+
+```json
+{
+  "name": "create_window",
+  "arguments": {
+    "session_id": "$1",
+    "allow_cross_session": true,
+    "cwd": "/absolute/project/directory",
+    "name": "integration tests",
+    "command": "make test"
+  }
+}
+```
+
+The home session remains unchanged. Linked windows and grouped sessions
+require explicit cross-session opt-in when an operation affects other
+sessions too. Server socket permissions still govern access. This targeting
+guard does not restrict what an intentionally executed shell command can do.
+
+## Tools
+
+| Tool | Behaviour |
+| --- | --- |
+| `get_context` | Identify the home topic and selected window/pane |
+| `bind_session` | Bind an unbound connection to a stable session ID |
+| `list_sessions` | Discover sessions and their selected windows |
+| `list_windows` | List windows in the operation session, defaulting to home |
+| `list_panes` | List panes in an explicit window |
+| `capture_pane` | Read rendered screen text and up to 1000 history lines |
+| `get_program_status` | Read primary/subagent states, messages, heartbeat times, stale flags and a revision token |
+| `read_output` | Read raw output after an opaque cursor, with explicit gap reporting |
+| `wait_for_output` | Wait for literal text with a bounded timeout |
+| `wait_for_status_change` | Wait for status, record removal, pane disappearance or working freshness to change |
+| `send_input` | Send literal `text` followed by optional named `keys`, such as `Enter` or `C-c` |
+| `create_window` | Create a detached window in the operation session |
+| `create_pane` | Split an explicit pane horizontally or vertically, retaining selection |
+| `select_window` | Select an explicit window in the operation session |
+| `select_pane` | Select an explicit pane and its window |
+| `move_window` | Move a window to an explicit `destination_session_id`, with cross-session opt-in |
+
+Creation requires an absolute, accessible `cwd`. An invalid directory is
+rejected before spawning. An optional `command` is intentionally a shell
+command, just as with tmux's native creation commands. Omitting it starts
+the configured shell/default command. An empty command creates an empty
+pane. Names and directories are passed as values, without tmux format
+expansion. Creation does not switch the user's selected window or pane.
+
+`move_window` never overwrites a destination window. As in normal tmux,
+moving the source session's last window destroys that source session; the
+processes continue in the destination. Subsequent default operations on a
+connection whose home was destroyed fail instead of selecting another topic.
+
+Read-only server clients can discover and wait but cannot use action tools.
+All keys are validated before any input is sent, so an invalid key cannot
+leave partially sent text behind.
+
+## Output cursors and waits
+
+The first output reader or wait starts observation. A `read_output` call
+without a cursor returns a cursor at the current end. Pass that cursor to later calls to retrieve only new bytes.
+The journal retains the most recent 256 KiB per observed pane. It is enabled
+lazily and freed when the pane is destroyed. It does not hold up tmux's
+normal output processing or depend on the visible screen retaining text.
+
+Results include `cursor`, `end_cursor`, `more`, `gap`, `lost_bytes`,
+`data_base64` and an escaped human-readable `text`. The base64 field preserves
+all raw terminal bytes, including control sequences, NUL and invalid UTF-8.
+The default chunk is 64 KiB; `max_bytes` can request a smaller chunk. Loop
+while `more` is true. If the journal evicts bytes before the requested
+cursor, `gap` and `lost_bytes` make that loss explicit. Cursors identify the
+server process and pane and are rejected on a different server or pane.
+They continue across a respawn of the same logical pane.
+
+`wait_for_output` accepts a literal `text` and optional cursor. With a cursor,
+it searches the raw output since that position, including across read
+chunks. Without a cursor, current rendered screen text also satisfies the
+wait. A gap during an output wait returns a tool error rather than claiming
+that text never occurred.
+
+`wait_for_status_change` accepts the opaque `after` revision from a status
+query. Without it, the current status is the baseline. Results distinguish
+changes from timeouts and include the latest state, including `exists: false`
+when the pane leaves the operation session or disappears.
+
+Both waits accept `timeout_ms` between 0 and 300000, defaulting to 30000.
+They do not block other MCP requests or the tmux event loop. Up to 16 waits
+can be outstanding on one connection. Send a standard
+`notifications/cancelled` notification with the request ID to cancel one;
+cancellation has no response. Closing the connection releases waits too.
+
+## Status resources and subscriptions
+
+`resources/list` exposes context, the home session's aggregate agent status,
+and each pane's agent status. The canonical URIs include server identity:
+
+```text
+tmux://server-123/context
+tmux://server-123/sessions/0/status
+tmux://server-123/sessions/0/panes/7/status
+```
+
+Use `resources/read`, `resources/subscribe` and `resources/unsubscribe`.
+Updates use standard `notifications/resources/updated` notifications;
+clients then read the resource. Catalog changes use
+`notifications/resources/list_changed`. Explicit cross-session resource
+queries use the same `session_id` and `allow_cross_session` fields.
+
+Status includes primary and named subagents, optional messages and blocked
+kinds, heartbeat timestamps in Unix seconds, and derived working `stale`
+flags. Freshness follows the session's `@ps-stale-after`, defaulting to 60
+seconds. Removal of an agent record changes the snapshot. A vanished pane
+has `exists: false` and an empty status list.
+
+Notifications are coalesced at 100 ms intervals and pause under output
+backpressure. They describe current state, not an archival event log.
+Each connection allows up to 32 resource subscriptions. Repeated reads
+and subscriptions do not create duplicate resources.
+
+## Validation and deployment
+
+Run the socket-free protocol, scope, output and subscription suites:
+
+```sh
+make -j8 check
+```
+
+From an ordinary terminal, run the full private-server and PTY suite:
+
+```sh
+python3 regress/mcp-live.py ./tmux
+```
+
+The live suite uses its own temporary socket and two test sessions. It
+checks that creation stays in the correct topic, intentional moves work,
+input reaches a real shell, subscriptions and waits work, and EOF/SIGINT
+leave sessions alive. It does not use the default server.
+
+Installing the new binary does not replace any running server. Use matching
+client/server builds on a separate socket while developing. Do not restart
+a server holding work merely to run the tests.
+
+Implementation targets and validation status are tracked in MCP-PLAN.md.

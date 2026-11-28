@@ -23,12 +23,13 @@
 .Sh SYNOPSIS
 .Nm tmux
 .Bk -words
-.Op Fl 2CDhlNuVv
+.Op Fl 2CDhlMNuVv
 .Op Fl c Ar shell\-command
 .Op Fl f Ar file
 .Op Fl L Ar socket\-name
 .Op Fl S Ar socket\-path
 .Op Fl T Ar features
+.Op Fl t Ar mcp-session
 .Op Ar command Op Ar flags
 .Ek
 .Sh DESCRIPTION
@@ -195,6 +196,111 @@ directories are missing).
 Behave as a login shell.
 This flag currently has no effect and is for compatibility with other shells
 when using tmux as a login shell.
+.It Fl M
+Serve the Model Context Protocol (MCP) over standard input and output.
+This mode exposes topic context, session/window/pane discovery, capture,
+incremental output, nonblocking waits, agent status resources and scoped
+action tools.
+It does not itself attach to a session or change window sizes.
+The server is started if necessary, unless
+.Fl N
+is also given.
+Both client and server must include MCP support.
+Installing a binary does not upgrade an already running server.
+.Pp
+Each terminal tab in the topic workflow owns a separate tmux session;
+several sessions can share one server.
+An MCP connection binds a stable home session, independently of global
+terminal focus.
+.Fl t Ar session
+with
+.Fl M
+explicitly selects the home session by exact name or stable ID.
+Otherwise the launching process's
+.Ev TMUX
+and
+.Ev TMUX_PANE
+are checked against this exact server and the pane's sole session.
+Ambiguous or missing context leaves the connection unbound.
+.Ic get_context
+reports the home and actual target context.
+.Ic bind_session
+can bind an unbound connection once.
+Renaming a session preserves the binding; destroying it does not select a
+fallback session.
+.Pp
+Tools default to the home session.
+An intentional operation elsewhere requires an explicit
+.Ic session_id
+and
+.Ic allow_cross_session
+set to true.
+Targets are validated against that operation session.
+.Ic create_window
+and
+.Ic create_pane
+require an accessible absolute
+.Ic cwd
+and create detached work.
+.Ic send_input
+accepts literal text and named keys.
+.Ic select_window ,
+.Ic select_pane
+and
+.Ic move_window
+provide explicit selection and movement.
+A move requires
+.Ic destination_session_id
+and cross-session opt-in.
+Read-only server clients cannot use action tools.
+.Pp
+.Ic read_output
+returns opaque cursors, exact base64 data, escaped text and explicit gap
+information from a lazily enabled 256 KiB pane journal.
+.Ic wait_for_output
+and
+.Ic wait_for_status_change
+are nonblocking, cancellable and accept
+.Ic timeout_ms
+between 0 and 300000, defaulting to 30000.
+Status queries and resources include primary/subagent IDs, heartbeat times,
+messages, and working freshness using
+.Ic @ps-stale-after
+(default 60 seconds).
+Standard MCP resource subscriptions report changes, removal and stale
+transitions, coalesced at 100 ms intervals.
+.Pp
+Messages are newline-delimited UTF-8 JSON-RPC.
+Initialize the connection, send
+.Ic notifications/initialized ,
+then discover tools with
+.Ic tools/list
+and resources with
+.Ic resources/list .
+Supported protocol revisions are 2024-11-05, 2025-03-26, 2025-06-18 and
+2025-11-25.
+Requests are limited to 1 MiB, JSON nesting to 64 levels and objects to 256
+members.
+A connection permits 16 pending waits and 32 resource subscriptions.
+EOF closes the connection after buffered replies drain, leaving sessions
+running; SIGINT exits the MCP client with status 130.
+.Pp
+For example, an MCP application may launch
+.Ql tmux -N -M -t topic-one
+against an existing server, or
+.Ql tmux -L mcp -M -t topic-one
+against a separate server.
+.Fl M
+cannot be combined with
+.Fl C ,
+.Fl D ,
+.Fl c
+or a command.
+.It Fl t Ar session
+Select an explicit home session for
+.Fl M .
+This global flag is only valid with MCP mode; command-specific target flags
+continue to follow the command name.
 .It Fl N
 Do not start the server even if the command would normally do so (for example
 .Ic new\-session

@@ -1,0 +1,15 @@
+cJSON 1.7.19, vendored without source changes.
+https://github.com/DaveGamble/cJSON/tree/v1.7.19
+
+The MIT license is included in the headers of cJSON.c and cJSON.h.
+
+SHA256:
+298581a04a36c0165da4b0aade235c23088cb2faa58651d720ea2f3706ed0b0d  cJSON.c
+25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee  cJSON.h
+
+Used for the MCP interface. The existing json.c has deliberately different
+semantics: exact signed 64-bit integers, preserved string escape spelling,
+nonempty strings, sorted object members, and arrays of objects only. Its
+callers are display-message -j and the version 2 layout parser. A future
+migration must preserve these behaviours explicitly (cJSON numbers use
+double), along with regress/json.sh and the JSON/layout fuzzers.

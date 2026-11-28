@@ -243,9 +243,16 @@ client_main(struct event_base *base, int argc, char **argv, uint64_t flags,
 	char			**caps = NULL, *cause;
 	u_int			 ncaps = 0;
 	struct args_value	*values;
+	char			 mcp_command[] = "start-mcp";
+	char			*mcp_argv[] = { mcp_command, (char *)mcp_target };
 
 	/* Set up the initial command. */
-	if (shell_command != NULL) {
+	if (flags & CLIENT_MCP) {
+		msg = MSG_COMMAND;
+		flags |= CLIENT_STARTSERVER;
+		argc = mcp_target != NULL ? 2 : 1;
+		argv = mcp_argv;
+	} else if (shell_command != NULL) {
 		msg = MSG_SHELL;
 		flags |= CLIENT_STARTSERVER;
 	} else if (argc == 0) {
@@ -518,6 +525,11 @@ client_signal(int sig)
 	pid_t		 pid;
 
 	log_debug("%s: %s", __func__, strsignal(sig));
+	if (sig == SIGINT && (client_flags & CLIENT_MCP)) {
+		client_exitval = 128 + SIGINT;
+		proc_exit(client_proc);
+		return;
+	}
 	if (sig == SIGCHLD) {
 		for (;;) {
 			pid = waitpid(WAIT_ANY, &status, WNOHANG);

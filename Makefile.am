@@ -178,6 +178,10 @@ dist_tmux_SOURCES = \
 	input.c \
 	job.c \
 	json.c \
+	mcp.c \
+	mcp-output.c \
+	vendor/cJSON/cJSON.c \
+	vendor/cJSON/cJSON.h \
 	key-bindings.c \
 	key-string.c \
 	layout-custom.c \
@@ -266,9 +270,19 @@ dist_tmux_SOURCES += \
 	image-fallback.c
 endif
 
+# The MCP transport test uses pipes and real tmux state, without a server socket.
+check_PROGRAMS = regress/mcp-driver
+regress_mcp_driver_SOURCES = regress/mcp-driver.c
+regress_mcp_driver_LDADD = $(LDADD) $(tmux_OBJECTS:tmux.$(OBJEXT)=)
+TESTS = regress/mcp.py regress/mcp-topics.py regress/codex-topic.py
+EXTRA_DIST += \
+	regress/mcp.py regress/mcp-topics.py regress/mcp-live.py \
+	regress/codex-topic.py vendor/cJSON/README MCP-PLAN.md MCP.md \
+	scripts/codex-topic
+
 # Add bits for fuzzing if enabled.
 if NEED_FUZZING
-check_PROGRAMS = \
+check_PROGRAMS += \
 	fuzz/input-fuzzer \
 	fuzz/cmd-parse-fuzzer \
 	fuzz/format-fuzzer \

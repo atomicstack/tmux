@@ -1,0 +1,108 @@
+# Native tmux MCP implementation plan
+
+Build a native MCP interface that agents can use reliably when each terminal
+tab represents a topic and owns a separate tmux session. A tmux server can
+hold many such sessions. Session identity must determine where work runs;
+the most recently focused terminal, client or window must never choose it.
+
+## Progress and acceptance targets
+
+| Stage | Status | Acceptance target |
+| --- | --- | --- |
+| 0. Native MCP foundation | Complete | stdio lifecycle, read-only discovery, capture and OSC 7501 queries; pipe tests and sanitizers pass; user confirmed live client/server tests pass |
+| 1. Topic and session context | Complete | immutable connection scope, caller-session inference, explicit override, context tool and server instructions; accidental wrong-session targets and missing/deleted scopes fail; explicit cross-session operations work |
+| 2. Incremental output | Complete | bounded raw output journal, opaque cursors, loss detection and reconnect/pane validation; no repeated screen scraping |
+| 3. Nonblocking waits | Complete | output and status waits with timeouts and cancellation; one waiting call does not block other requests or tmux |
+| 4. Status resources | Complete | session/pane resources, subscriptions, record removal and stale-working transitions; bounded queues and disconnect cleanup |
+| 5. Scoped action tools | Complete | send literal text/named keys, create windows/panes with explicit directories, select windows/panes; no target inference from global focus |
+| 6. Validation and packaging | Complete | multi-session regression suite, live integration script, ASan/UBSan, source distribution and documented client setup |
+
+## Session model
+
+A terminal tab owns a tmux session. That session contains windows and panes.
+Several topic sessions may live in the same tmux server. The server socket
+identifies the server, not the topic.
+
+An MCP connection binds once to a stable session ID. Prefer the launching
+process's tmux session when it can be identified and verified. Support an
+explicit startup target for MCP applications launched outside that tab. If
+neither is available, allow discovery and an explicit initial binding;
+never guess from recent activity. Losing the bound session must not select
+another session. Renaming it must not break the binding.
+
+Return server, session and target context with tool results. Creation uses
+the bound session directly. Validate every window and pane against the operation session.
+Cross-session operations require both an explicit session ID and an
+`allow_cross_session` flag. Moves require an explicit destination session.
+Linked windows and grouped sessions require the same explicit opt-in when
+a mutation would affect another topic. This scope is an application guard, not a replacement for
+operating-system permissions or restrictions on shell commands.
+
+## Tool and resource targets
+
+- `get_context`, `bind_session`, session/window/pane discovery.
+- `read_output` with a cursor and explicit reporting of evicted bytes.
+- `wait_for_output` and `wait_for_status_change`, with bounded timeouts and
+  MCP request cancellation.
+- `send_input` for literal text and named keys.
+- `create_window` and `create_pane`, with a required absolute directory.
+- `select_window`, `select_pane` and explicit `move_window` operations.
+- Context, session status and pane status resources; standard MCP resource
+  subscriptions and update notifications.
+- Primary/subagent IDs, states, messages, heartbeat timestamps and derived
+  working freshness. Preserve IDs when records disappear and report pane
+  disappearance explicitly.
+
+## Validation record
+
+Baseline: native MCP live test passed in the user's terminal. The agent's
+execution sandbox denies Unix socket access, so pipe-based tests exercise
+production transport code with real tmux data structures. Run the separate
+live test from an ordinary terminal for socket, PTY and process checks.
+
+The installed binary and active sessions remain unchanged during development.
+The original restricted JSON parser remains until its exact-integer and
+escape-preservation compatibility requirements can be migrated explicitly.
+
+## Current validation results
+
+The normal pipe-based protocol suite and the topic/output suite pass. The
+same suites pass with AddressSanitizer and UndefinedBehaviorSanitizer.
+LeakSanitizer is disabled because the execution sandbox does not permit its
+thread/ptrace inspection, and the fixture intentionally retains server state
+until process exit. Manual-page rendering and source-distribution checks pass.
+
+The expanded fixtures cover two simultaneous sessions, explicit cross-session
+creation and moves, fixed home defaults, different-server environment rejection,
+missing/deleted homes, read-only clients, raw binary output, journal eviction,
+request cancellation and duplicate IDs, named-key encoding, stale transitions,
+resource notifications and pane disappearance. JSON replies are also checked
+for duplicate object keys.
+
+The live script now checks real client/server startup, process/PTY creation,
+two topic sessions, shell input, movement, subscriptions, nonblocking waits,
+EOF and SIGINT. The user ran the expanded script from an ordinary terminal
+and confirmed it passed, including the Ctrl+C fix. No default server or
+installed binary was replaced.
+
+Command: `python3 regress/mcp-live.py ./tmux`
+
+```text
+PASS: native MCP startup, two topic sessions, PTY input, creation, moves, waits, subscriptions, SIGINT and EOF
+```
+
+## Follow-up targets
+
+- Codex trial launcher connected successfully. A real `topic_tmux.get_context`
+  call matched the resumed Codex process: socket `/tmp/tmux-1000/mcp-codex`,
+  home session `$0` (`mcp-dev`), window `@0` (`codex`), pane `%0`.
+  Real agent smoke testing passed: detached creation, pane split, literal
+  input and named keys, incremental output and waits, OSC status changes,
+  resource discovery/read, accidental cross-session rejection, explicit
+  cross-session creation/movement/selection, and complete test cleanup.
+  Home remained `$0`, window `@0`, pane `%0` throughout.
+- Keep shell fallbacks explicitly targeted; MCP guards cannot rewrite bare
+  tmux commands issued through another tool.
+- Migrate the old JSON callers after preserving their exact-integer and
+  escape-spelling requirements; the cJSON compatibility notes are in
+  vendor/cJSON/README.

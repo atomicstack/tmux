@@ -42,6 +42,7 @@ struct timeval	 start_time;
 const char	*socket_path;
 int		 ptm_fd = -1;
 const char	*shell_command;
+const char	*mcp_target;
 
 static __dead void	 usage(int);
 static char		*make_label(const char *, char **);
@@ -71,8 +72,8 @@ static __dead void
 usage(int status)
 {
 	fprintf(status ? stderr : stdout,
-	    "usage: %s [-2CDhlNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
-	    "            [-S socket-path] [-T features] [command [flags]]\n",
+	    "usage: %s [-2CDhlMNuVv] [-c shell-command] [-f file] [-L socket-name]\n"
+	    "            [-S socket-path] [-t mcp-session] [-T features] [command [flags]]\n",
 	    getprogname());
 	exit(status);
 }
@@ -464,7 +465,7 @@ main(int argc, char **argv)
 		environ_set(global_environ, "PWD", 0, "%s", cwd);
 	expand_paths(TMUX_CONF, &cfg_files, &cfg_nfiles, 1);
 
-	while ((opt = getopt(argc, argv, "2c:CDdf:hlL:NqS:T:uUvV")) != -1) {
+	while ((opt = getopt(argc, argv, "2c:CDdf:hlL:MNqS:t:T:uUvV")) != -1) {
 		switch (opt) {
 		case '2':
 			tty_parse_features("256", ":,", &feat, NULL);
@@ -508,11 +509,17 @@ main(int argc, char **argv)
 		case 'N':
 			flags |= CLIENT_NOSTARTSERVER;
 			break;
+		case 'M':
+			flags |= CLIENT_MCP;
+			break;
 		case 'q':
 			break;
 		case 'S':
 			free(path);
 			path = xstrdup(optarg);
+			break;
+		case 't':
+			mcp_target = optarg;
 			break;
 		case 'T':
 			tty_parse_features(optarg, ":,", &feat, NULL);
@@ -530,9 +537,14 @@ main(int argc, char **argv)
 	argc -= optind;
 	argv += optind;
 
+	if (mcp_target != NULL && !(flags & CLIENT_MCP))
+		usage(1);
 	if (shell_command != NULL && argc != 0)
 		usage(1);
 	if ((flags & CLIENT_NOFORK) && argc != 0)
+		usage(1);
+	if ((flags & CLIENT_MCP) && (argc != 0 || shell_command != NULL ||
+	    (flags & (CLIENT_CONTROL|CLIENT_NOFORK))))
 		usage(1);
 
 	if ((ptm_fd = getptmfd()) == -1)
