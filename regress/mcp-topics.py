@@ -18,6 +18,29 @@ def unique_object(pairs):
     return result
 
 
+def validate_schema(value, schema, root=None, path="result"):
+    """Validate the JSON Schema subset emitted by the native discovery code."""
+    root = schema if root is None else root
+    if "$ref" in schema:
+        assert schema["$ref"].startswith("#/$defs/")
+        return validate_schema(value, root["$defs"][schema["$ref"].split("/")[-1]], root, path)
+    types = {"object": dict, "array": list, "string": str,
+             "boolean": bool, "integer": int}
+    assert type(value) is types[schema["type"]], (path, value, schema)
+    if "enum" in schema:
+        assert value in schema["enum"], (path, value)
+    if isinstance(value, dict):
+        assert set(schema.get("required", [])) <= value.keys(), (path, value, schema)
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            assert value.keys() <= properties.keys(), (path, value, schema)
+        for key in value.keys() & properties.keys():
+            validate_schema(value[key], properties[key], root, path + "." + key)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            validate_schema(item, schema["items"], root, f"{path}[{index}]")
+
+
 
 class Client:
     def __init__(self, mode="default"):
@@ -27,14 +50,23 @@ class Client:
         self.sequence = 0
         self.notifications = []
         self.replies = {}
+        self.calls = {}
+        self.schemas = {}
         self.initialization = self.request("initialize", {"protocolVersion": "2025-11-25",
             "capabilities": {}, "clientInfo": {"name": "topics-test", "version": "1"}})
         self.send("notifications/initialized", notify=True)
+        catalog = self.request("tools/list")["tools"]
+        self.schemas = {tool["name"]: tool["outputSchema"] for tool in catalog}
+        for tool in catalog:
+            for prop in tool["inputSchema"]["properties"].values():
+                assert prop["description"]
 
     def send(self, method, params=None, notify=False, ident=None):
         self.sequence += 1
         if ident is None:
             ident = self.sequence
+        if method == "tools/call":
+            self.calls[ident] = params["name"]
         message = {"jsonrpc": "2.0", "method": method}
         if not notify:
             message["id"] = ident
@@ -58,6 +90,9 @@ class Client:
         if "method" in message:
             self.notifications.append(message)
         else:
+            result = message.get("result", {})
+            if "structuredContent" in result and not result.get("isError"):
+                validate_schema(result["structuredContent"], self.schemas[self.calls[message["id"]]])
             self.replies[message["id"]] = message
         return message
 
@@ -264,3 +299,29 @@ with Client() as c:
     assert c.receive("same")["result"]["structuredContent"]["timed_out"]
 
 print("PASS: topic scopes, intentional cross-session work, output cursors, waits and resources")
+
+with Client("other-server") as c:
+    # Help and prompts work before binding, without performing any actions.
+    assert "prompts" in c.initialization["capabilities"]
+    before = c.data("list_sessions")
+    resources = c.request("resources/list")["resources"]
+    help_resource = next(r for r in resources if r["uri"].endswith("/help"))
+    manual = c.request("resources/read", {"uri": help_resource["uri"]})["contents"][0]
+    assert manual["mimeType"] == "text/markdown"
+    assert manual["text"] == (Path(__file__).resolve().parent.parent / "MCP.md").read_text()
+    c.request("resources/subscribe", {"uri": help_resource["uri"]})
+    prompts = c.request("prompts/list")["prompts"]
+    assert {p["name"] for p in prompts} == {"inspect_topic", "run_in_topic", "move_between_topics"}
+    for prompt in prompts:
+        result = c.request("prompts/get", {"name": prompt["name"], "arguments": {}})
+        assert result["messages"][0]["role"] == "user"
+        assert result["messages"][0]["content"]["type"] == "text"
+        assert "get_context" in result["messages"][0]["content"]["text"]
+    for method, params in [("prompts/list", {"cursor": "bad"}),
+                           ("prompts/get", {"name": "unknown"}),
+                           ("prompts/get", {"name": "run_in_topic", "arguments": {"command": "bad"}}),
+                           ("prompts/get", {"name": "run_in_topic", "arguments": []})]:
+        assert c.receive(c.send(method, params))["error"]["code"] == -32602
+    assert c.data("list_sessions") == before
+    assert not c.data("get_context")["bound"]
+print("PASS: result schemas, parameter documentation, embedded help and workflow discovery")

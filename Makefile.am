@@ -1,6 +1,7 @@
 # Obvious program stuff.
 bin_PROGRAMS = tmux
-CLEANFILES = tmux.1.mdoc tmux.1.man cmd-parse.c
+BUILT_SOURCES = mcp-help.h
+CLEANFILES = mcp-help.h mcp-help.h.tmp tmux.1.mdoc tmux.1.man cmd-parse.c
 
 # Distribution tarball options.
 EXTRA_DIST = \
@@ -179,6 +180,8 @@ dist_tmux_SOURCES = \
 	job.c \
 	json.c \
 	mcp.c \
+	mcp-docs.c \
+	mcp-docs.h \
 	mcp-output.c \
 	vendor/cJSON/cJSON.c \
 	vendor/cJSON/cJSON.h \
@@ -237,7 +240,7 @@ dist_tmux_SOURCES = \
 	window.c \
 	xmalloc.c \
 	xmalloc.h
-nodist_tmux_SOURCES = osdep-@PLATFORM@.c
+nodist_tmux_SOURCES = mcp-help.h osdep-@PLATFORM@.c
 
 # Add compat file for forkpty.
 if NEED_FORKPTY
@@ -331,3 +334,9 @@ install-exec-hook:
 # And uninstall it.
 uninstall-hook:
 	rm -f $(DESTDIR)$(mandir)/man1/tmux.1
+
+# Embed the canonical manual; no runtime source-tree dependency.
+mcp-help.h: $(srcdir)/MCP.md $(srcdir)/mcp-help.awk
+	$(AM_V_GEN)$(AWK) -f $(srcdir)/mcp-help.awk $(srcdir)/MCP.md >$@.tmp && mv $@.tmp $@
+mcp-docs.$(OBJEXT): mcp-help.h
+EXTRA_DIST += mcp-help.awk

@@ -16,6 +16,7 @@ the most recently focused terminal, client or window must never choose it.
 | 4. Status resources | Complete | session/pane resources, subscriptions, record removal and stale-working transitions; bounded queues and disconnect cleanup |
 | 5. Scoped action tools | Complete | send literal text/named keys, create windows/panes with explicit directories, select windows/panes; no target inference from global focus |
 | 6. Validation and packaging | Complete | multi-session regression suite, live integration script, ASan/UBSan, source distribution and documented client setup |
+| 7. Self documentation | Complete | parameter descriptions and examples, output schemas, embedded help resource and discoverable workflow prompts |
 
 ## Session model
 
@@ -106,3 +107,32 @@ PASS: native MCP startup, two topic sessions, PTY input, creation, moves, waits,
 - Migrate the old JSON callers after preserving their exact-integer and
   escape-spelling requirements; the cJSON compatibility notes are in
   vendor/cJSON/README.
+
+## Remaining feature audit
+
+The current API deliberately exposes a bounded subset of tmux. In priority order:
+
+- Session lifecycle: create, rename and close sessions; rename windows and set
+  topic metadata. The connected smoke test currently uses shell commands to
+  bootstrap and remove its temporary second session.
+- Command completion: run a command and return its exit status, distinguishing
+  actual completion from a matching output string or a shell prompt.
+- Output navigation: search retained history and select bounded ranges, beyond
+  the current literal waits, captures and raw cursors.
+- Pane/window lifecycle: resize, rename and close through explicit tools.
+- Pagination and more efficient event-driven notifications for very large
+  servers. Current status notifications coalesce at 100 ms intervals.
+- Protocol compatibility and native JSON consolidation: preserve exact integer
+  and escaping behaviour before replacing the original restricted parser.
+- Optional network transport if a real client needs it; stdio already serves
+  the local multi-agent workflow.
+
+GNOME Terminal native tab integration remains a separate application project.
+
+The discovery follow-up passes all three regression suites in the normal
+build and in an out-of-tree ASan/UBSan build extracted from the source
+archive. Successful synchronous and asynchronous tool replies are checked
+against their advertised result schemas. Tests also verify parameter
+descriptions, exact embedded manual text before session binding, prompt
+argument errors and retrieval without session changes. The user can test
+the new binary on a separate server without restarting the active topic.

@@ -36,3 +36,6 @@ tmux
 tmux.1.*
 
 __pycache__/
+
+/mcp-help.h
+/mcp-help.h.tmp

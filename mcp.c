@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "tmux.h"
+#include "mcp-docs.h"
 #include "vendor/cJSON/cJSON.h"
 
 #define MCP_VERSION "2025-11-25"
@@ -722,6 +723,7 @@ mcp_schema(const struct mcp_tool *tool)
 	}
 	cJSON_AddItemToObject(schema, "properties", properties);
 	cJSON_AddItemToObject(schema, "required", required);
+	mcp_describe_input(tool->name, schema);
 	return (schema);
 }
 
@@ -782,6 +784,7 @@ mcp_list_tools(void)
 		cJSON_AddStringToObject(item, "name", mcp_tools[i].name);
 		cJSON_AddStringToObject(item, "description", mcp_tools[i].description);
 		cJSON_AddItemToObject(item, "inputSchema", mcp_schema(&mcp_tools[i]));
+		cJSON_AddItemToObject(item, "outputSchema", mcp_output_schema(mcp_tools[i].name));
 		annotations = cJSON_CreateObject();
 		cJSON_AddBoolToObject(annotations, "readOnlyHint", !mcp_tools[i].write);
 		cJSON_AddBoolToObject(annotations, "destructiveHint", mcp_tools[i].write);
@@ -1398,7 +1401,9 @@ mcp_uri(u_int session, int64_t pane)
 {
 	char *uri;
 
-	if (pane == -2)
+	if (pane == -3)
+		xasprintf(&uri, "tmux://server-%ld/help", (long)getpid());
+	else if (pane == -2)
 		xasprintf(&uri, "tmux://server-%ld/context", (long)getpid());
 	else if (pane == -1)
 		xasprintf(&uri, "tmux://server-%ld/sessions/%u/status", (long)getpid(), session);
@@ -1415,6 +1420,8 @@ mcp_resource_snapshot(struct mcp_state *ms, u_int session, int64_t pane)
 	struct window_pane *wp;
 	cJSON *data, *panes;
 
+	if (pane == -3)
+		return (cJSON_CreateString(mcp_help_text()));
 	if (pane == -2)
 		return (mcp_context(ms));
 	if (pane >= 0)
@@ -1444,9 +1451,9 @@ mcp_add_resource(cJSON *array, u_int session, int64_t pane)
 	char *uri = mcp_uri(session, pane);
 
 	cJSON_AddStringToObject(item, "uri", uri);
-	cJSON_AddStringToObject(item, "name", pane == -2 ? "Topic context" :
+	cJSON_AddStringToObject(item, "name", pane == -3 ? "Native MCP help" : pane == -2 ? "Topic context" :
 	    pane == -1 ? "Topic agent status" : "Pane agent status");
-	cJSON_AddStringToObject(item, "mimeType", "application/json");
+	cJSON_AddStringToObject(item, "mimeType", pane == -3 ? "text/markdown" : "application/json");
 	cJSON_AddItemToArray(array, item);
 	free(uri);
 }
@@ -1458,6 +1465,7 @@ mcp_resources_list(struct mcp_state *ms, struct session *s)
 	struct window_pane *wp;
 
 	mcp_add_resource(array, 0, -2);
+	mcp_add_resource(array, 0, -3);
 	if (s != NULL) {
 		mcp_add_resource(array, s->id, -1);
 		RB_FOREACH(wp, window_pane_tree, &all_window_panes) {
@@ -1488,6 +1496,14 @@ mcp_resolve_resource(struct mcp_state *ms, const cJSON *params,
 	if (strcmp(uri, expected) == 0) {
 		*session = 0;
 		*pane = -2;
+		free(expected);
+		return (1);
+	}
+	free(expected);
+	expected = mcp_uri(0, -3);
+	if (strcmp(uri, expected) == 0) {
+		*session = 0;
+		*pane = -3;
 		free(expected);
 		return (1);
 	}
@@ -1566,7 +1582,7 @@ mcp_resource_request(struct mcp_state *ms, const char *method,
 		goto invalid;
 	if (strcmp(method, "resources/read") == 0) {
 		data = mcp_resource_snapshot(ms, session, pane);
-		text = cJSON_PrintUnformatted(data);
+		text = pane == -3 ? xstrdup(mcp_help_text()) : cJSON_PrintUnformatted(data);
 		cJSON_Delete(data);
 		if (strlen(text) > MCP_MAX_REPLY / 2) {
 			free(text);
@@ -1577,7 +1593,7 @@ mcp_resource_request(struct mcp_state *ms, const char *method,
 		contents = cJSON_CreateArray();
 		entry = cJSON_CreateObject();
 		cJSON_AddStringToObject(entry, "uri", uri);
-		cJSON_AddStringToObject(entry, "mimeType", "application/json");
+		cJSON_AddStringToObject(entry, "mimeType", pane == -3 ? "text/markdown" : "application/json");
 		cJSON_AddStringToObject(entry, "text", text);
 		free(text);
 		cJSON_AddItemToArray(contents, entry);
@@ -1701,7 +1717,7 @@ mcp_request(struct mcp_state *ms, const char *line, size_t length)
 	struct mcp_wait *waiting;
 	struct timeval interval = { 0, 100000 };
 	const cJSON *params;
-	const char *method, *version, *end;
+	const char *method, *version, *end, *cause;
 	char *number_id = NULL, *cancel_id = NULL, *serialized, *a, *b;
 	u_int budget = 16384;
 
@@ -1778,6 +1794,7 @@ mcp_request(struct mcp_state *ms, const char *line, size_t length)
 		cJSON_AddStringToObject(result, "protocolVersion", version);
 		caps = cJSON_CreateObject();
 		cJSON_AddItemToObject(caps, "tools", cJSON_CreateObject());
+		cJSON_AddItemToObject(caps, "prompts", cJSON_CreateObject());
 		info = cJSON_CreateObject();
 		cJSON_AddBoolToObject(info, "subscribe", 1);
 		cJSON_AddBoolToObject(info, "listChanged", 1);
@@ -1790,14 +1807,23 @@ mcp_request(struct mcp_state *ms, const char *line, size_t length)
 		info = mcp_context(ms);
 		a = cJSON_PrintUnformatted(info);
 		cJSON_Delete(info);
-		xasprintf(&b, "One terminal tab/topic is one tmux SESSION. A server holds multiple sessions; windows belong to sessions. Call get_context first. This connection's home session is fixed, independent of terminal focus. Creation defaults to home. For another topic specify session_id AND allow_cross_session=true; move_window also needs destination_session_id. Never guess a session from the most recently active client. Home context: %s", a);
+		xasprintf(&b, "One terminal tab/topic is one tmux SESSION. A server holds multiple sessions; windows belong to sessions. Call get_context first. This connection's home session is fixed, independent of terminal focus. Creation defaults to home. For another topic specify session_id AND allow_cross_session=true; move_window also needs destination_session_id. Never guess a session from the most recently active client. Discover the Markdown help with resources/list and workflow templates with prompts/list. Home context: %s", a);
 		cJSON_AddStringToObject(result, "instructions", b);
 		free(a);
 		free(b);
 		ms->phase = 1;
 	} else if (ms->phase != 2)
 		error = mcp_error(-32600, "Client must initialize first");
-	else if (strcmp(method, "tools/list") == 0) {
+	else if (strcmp(method, "prompts/list") == 0) {
+		if (mcp_field(params, "cursor") != NULL)
+			error = mcp_error(-32602, "Invalid cursor");
+		else
+			result = mcp_prompts_list();
+	} else if (strcmp(method, "prompts/get") == 0) {
+		result = mcp_prompt_get(params, &cause);
+		if (result == NULL)
+			error = mcp_error(-32602, cause);
+	} else if (strcmp(method, "tools/list") == 0) {
 		if (mcp_field(params, "cursor") != NULL)
 			error = mcp_error(-32602, "Invalid cursor");
 		else

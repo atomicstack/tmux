@@ -70,6 +70,12 @@ on a separate development socket:
 ./tmux -L mcp-codex new-session -A -s mcp-dev
 ```
 
+To start a topic in a particular project, pass `-c /absolute/project` to
+`new-session`. Then invoke `/absolute/tmux-checkout/scripts/codex-topic`
+from inside that session. Codex inherits the project directory, and the
+launcher locates the built tmux binary relative to its own script. Each
+simultaneous topic needs a distinct session name.
+
 Inside it, resume this conversation from its original working directory:
 
 ```sh
@@ -254,3 +260,19 @@ client/server builds on a separate socket while developing. Do not restart
 a server holding work merely to run the tests.
 
 Implementation targets and validation status are tracked in MCP-PLAN.md.
+
+## Built-in discovery
+
+`tools/list` describes every parameter with examples and publishes an
+`outputSchema` for each successful `structuredContent` result. Tool failures
+use `isError: true` and text; they do not contain a success-shaped result.
+Every successful tool result includes the fixed connection context.
+
+`resources/list` includes `tmux://server-PID/help`, a `text/markdown` copy of
+this manual compiled into the binary. It is available before session binding
+and needs no source checkout at runtime.
+
+`prompts/list` and `prompts/get` expose `inspect_topic`, `run_in_topic` and
+`move_between_topics`. These argument-free workflow templates guide topic
+selection, monitoring and deliberate cross-session work. Retrieving a prompt
+only returns instructions; it performs no actions.
