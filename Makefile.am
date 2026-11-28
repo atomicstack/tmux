@@ -282,7 +282,8 @@ TESTS = regress/mcp.py regress/mcp-topics.py regress/codex-topic.py regress/tmux
 EXTRA_DIST += \
 	regress/mcp.py regress/mcp-topics.py regress/mcp-live.py \
 	regress/codex-topic.py vendor/cJSON/README MCP-PLAN.md MCP.md \
-	scripts/codex-topic scripts/tmux-agent regress/tmux-agent.py
+	scripts/codex-topic scripts/tmux-agent regress/tmux-agent.py \
+	regress/tmux-agent-live.py
 
 # Add bits for fuzzing if enabled.
 if NEED_FUZZING

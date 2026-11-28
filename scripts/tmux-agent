@@ -59,7 +59,7 @@ def codex_arguments(tmux, socket, home, arguments):
     return result + arguments
 
 
-HELP = """Usage: tmux-agent AGENT [ARGUMENT ...]
+HELP = """Usage: tmux-agent [--keep-shell] AGENT [ARGUMENT ...]
 
 Start a new topic in the current directory and launch AGENT with tmux MCP.
 Inside tmux, use the verified current topic instead of nesting sessions.
@@ -72,7 +72,8 @@ Examples:
 
 Built-in clients: codex, claude, gemini. Additional clients can be defined in
 $XDG_CONFIG_HOME/tmux-agent/clients.json (normally ~/.config/tmux-agent).
-A new topic uses the separate tmux-agent server. Existing topics are untouched.
+A new topic uses the separate tmux-agent server. Its main pane ends when the
+agent exits. Use --keep-shell before AGENT to leave a shell afterward.
 """
 
 
@@ -134,17 +135,20 @@ def configured_agent(agent, arguments, tmux, socket, home, adapters, environment
     check_adapter(name, adapters)
     server = server_config(tmux, socket, home)
     config = json.dumps({"mcpServers": {"topic_tmux": server}})
+    if name == "codex":
+        yield [agent, *codex_arguments(tmux, socket, home, arguments)], environment
+        return
+    if name == "claude":
+        # CLI configuration is merged with other servers, not made exclusive.
+        server["timeout"] = 330000
+        config = json.dumps({"mcpServers": {"topic_tmux": server}})
+        yield [agent, "--mcp-config", config, *arguments], environment
+        return
     with tempfile.TemporaryDirectory(prefix="tmux-agent-") as directory:
         config_path = Path(directory) / "mcp.json"
         config_path.write_text(config + "\n")
         config_path.chmod(0o600)
-        if name == "codex":
-            extra = codex_arguments(tmux, socket, home, [])
-        elif name == "claude":
-            # CLI configuration is merged with other servers, not made exclusive.
-            server["timeout"] = 330000
-            extra = ["--mcp-config", json.dumps({"mcpServers": {"topic_tmux": server}})]
-        elif name == "gemini":
+        if name == "gemini":
             settings = gemini_settings(environment)
             servers = settings.setdefault("mcpServers", {})
             # Gemini expands environment variables in settings strings. Indirection
@@ -211,23 +215,26 @@ def inside(agent, arguments, tmux, adapters):
     verify_mcp(tmux, socket, home)
     print(f"tmux-agent: {Path(agent).name} in {home} on {socket}", file=sys.stderr)
     with configured_agent(agent, arguments, tmux, socket, home, adapters) as (command, environment):
+        if Path(agent).name in ("codex", "claude"):
+            # Inline configuration needs no cleanup process. Give the agent
+            # the pane process directly, just like a normal terminal launch.
+            os.execvpe(command[0], command, environment)
         return run_agent(command, environment)
 
 
-def new_topic_command(tmux, launcher, agent, arguments, cwd, shell=None):
+def new_topic_command(tmux, launcher, agent, arguments, cwd, shell=None, keep_shell=False):
     label = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(cwd).name)[:48] or "topic"
     name = label + "-" + uuid.uuid4().hex[:8]
-    shell = shell or os.environ.get("SHELL") or "/bin/sh"
-    # A single, deliberately quoted shell command keeps a normal shell after
-    # agent exit. Arguments are never interpolated as executable shell text.
-    launch = shlex.join([sys.executable, str(launcher), "--inside", agent, *arguments])
-    command = launch + "; exec " + shlex.quote(shell)
+    launch = [sys.executable, str(launcher), "--inside", agent, *arguments]
+    if keep_shell:
+        shell = shell or os.environ.get("SHELL") or "/bin/sh"
+        launch = ["/bin/sh", "-c", shlex.join(launch) + "; exec " + shlex.quote(shell)]
     options = []
     for key in ("PATH", "XDG_CONFIG_HOME", "GEMINI_CLI_SYSTEM_SETTINGS_PATH"):
         if key in os.environ:
             options += ["-e", key + "=" + os.environ[key]]
     return [str(tmux), "-L", "tmux-agent", "new-session", "-s", name,
-        "-c", str(cwd), *options, "--", "/bin/sh", "-c", command]
+        "-c", str(cwd), *options, "--", *launch]
 
 
 def main(arguments=None):
@@ -235,6 +242,11 @@ def main(arguments=None):
     if not arguments or arguments[0] in ("-h", "--help"):
         print(HELP, end="")
         return 0 if arguments else 2
+    keep_shell = arguments[0] == "--keep-shell"
+    if keep_shell:
+        arguments.pop(0)
+    if not arguments:
+        raise ContextError("An agent command is required")
     force_inside = arguments[0] == "--inside"
     if force_inside:
         arguments.pop(0)
@@ -251,7 +263,7 @@ def main(arguments=None):
         return inside(agent, agent_arguments, tmux, adapters)
     # Resolve before crossing into a long-lived server's environment.
     command = new_topic_command(tmux, Path(__file__).resolve(), agent,
-        agent_arguments, Path.cwd())
+        agent_arguments, Path.cwd(), keep_shell=keep_shell)
     os.execv(command[0], command)
 
 

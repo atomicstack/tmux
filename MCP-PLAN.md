@@ -148,3 +148,27 @@ here; their adapters follow the linked official configuration documentation
 and have not received real-client smoke testing. Source packaging and a
 staged installation pass. Installing to ~/.local/bin requires running
 `make install` outside the agent's read-only home-directory sandbox.
+
+## Codex resume follow-up
+
+Per-run MCP overrides select Codex's embedded server rather than its shared
+background server. This can conflict with conversation ownership in the
+shared server. A live inspection found no inherited writer lock or Codex
+environment in the leftover shell; an explicit retry succeeded before the
+shell was closed. The original timing-dependent failure is not fully
+reproduced or fixed.
+
+The local symptom workaround ends the launcher-created main pane when the
+agent exits. Codex and Claude replace the launcher process directly, while
+clients with temporary config files retain supervision for cleanup. Keeping
+a shell is now explicit through --keep-shell. Regression coverage checks
+exit status, direct exec and literal argument forwarding. The optional
+regress/tmux-agent-live.py checks actual pane exit, lock release and survival
+of unrelated windows on a private tmux server.
+
+Validation: all four make check suites pass, including ten launcher tests.
+The isolated live lifecycle test also passed when launched through the
+connected tmux MCP: direct agent PID, closed main pane, released advisory
+writer lock, and surviving unrelated session/window. The test uses a
+simulated client, not a Codex conversation-ownership transfer. Staged
+installation and source packaging passed.

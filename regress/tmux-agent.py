@@ -18,7 +18,7 @@ loader.exec_module(m)
 
 
 class AgentTests(unittest.TestCase):
-    def test_forwarding_and_shell_boundaries(self):
+    def test_forwarding_without_a_shell(self):
         with tempfile.TemporaryDirectory(prefix="tmux-agent-test-") as tmp:
             directory = Path(tmp)
             output = directory / "arguments.json"
@@ -30,9 +30,39 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(command[:4], [str(root / "tmux"), "-L", "tmux-agent", "new-session"])
             self.assertEqual(command[command.index("-c") + 1], str(directory / 'project.$: name'))
             self.assertRegex(command[command.index("-s") + 1], r"^project____name-[a-f0-9]{8}$")
-            subprocess.run(command[-3:], cwd=directory, check=True)
+            subprocess.run(command[command.index("--") + 1:], cwd=directory, check=True)
             self.assertEqual(json.loads(output.read_text()), ["--inside", str(output), *arguments])
             self.assertFalse((directory / "SHOULD_NOT_EXIST").exists())
+
+    def test_keep_shell_is_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            marker = directory / "shell-ran"
+            shell = directory / "fallback shell"
+            shell.write_text("#!/bin/sh\ntouch " + str(marker) + "\n")
+            shell.chmod(0o755)
+            launcher = directory / "agent.py"
+            launcher.write_text("import sys\nsys.exit(23)\n")
+            for keep_shell in (False, True):
+                command = m.new_topic_command(root / "tmux", launcher, "codex", [], directory,
+                    shell=str(shell), keep_shell=keep_shell)
+                result = subprocess.run(command[command.index("--") + 1:], cwd=directory)
+                self.assertEqual(result.returncode, 0 if keep_shell else 23)
+                self.assertEqual(marker.exists(), keep_shell)
+
+    def test_inline_agents_replace_launcher(self):
+        for name in ("codex", "claude"):
+            with self.subTest(client=name), \
+                    patch.object(m, "context", return_value=("/tmp/socket", "$7")), \
+                    patch.object(m, "verify_mcp"), \
+                    patch.object(m.os, "execvpe", side_effect=SystemExit(23)) as execute, \
+                    patch.object(m, "run_agent") as supervise, \
+                    patch.object(m.tempfile, "TemporaryDirectory") as temporary:
+                with self.assertRaises(SystemExit):
+                    m.inside(name, ["resume"], root / "tmux", {})
+                self.assertEqual(execute.call_args.args[1][-1], "resume")
+                supervise.assert_not_called()
+                temporary.assert_not_called()
 
     def test_installed_binary_resolution(self):
         with tempfile.TemporaryDirectory() as tmp:

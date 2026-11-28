@@ -68,8 +68,11 @@ tmux-agent codex resume
 Each command is a separate invocation. Outside tmux, `tmux-agent` creates a
 new session in that exact directory on a separate `tmux-agent` server,
 with a name based on the directory and a unique suffix. It starts the
-requested agent with native MCP bound to that session. A normal shell
-remains when the agent exits. Detaching leaves the topic running, as usual.
+requested agent with native MCP bound to that session. The agent's main pane
+closes when the agent exits; there is no leftover launcher shell to exit.
+Other windows in the topic remain, and detaching leaves the topic running.
+Use `tmux-agent --keep-shell codex resume` to explicitly keep a shell after
+agent exit. Launching inside an existing shell returns to that caller as usual.
 
 Inside tmux, it uses the verified current session without nesting tmux or
 creating a different topic. A moved/shared pane or a server without native
@@ -101,6 +104,15 @@ Other system settings and MCP entries are retained. The temporary file
 lasts for the client process and is removed on normal exit or a handled
 error. Existing user and project settings files are not edited. Client
 trust prompts and permission rules still apply.
+
+Codex's MCP `-c` overrides currently select an embedded server instead of its
+usual shared background server. A conversation still owned by the shared
+server can therefore report "open in another app" through this launcher even
+when plain `codex resume` can rejoin it. Ending the owning Codex conversation
+allows transfer; the launcher does not delete locks or force other clients
+to release active conversations. This remains a Codex integration limitation,
+separate from the launcher cleanup change. See
+[Codex's startup policy](https://github.com/openai/codex/blob/main/codex-rs/tui/src/daemon_startup.rs).
 
 MCP standardizes the server protocol, not client configuration. Additional
 clients can be registered in `$XDG_CONFIG_HOME/tmux-agent/clients.json`,
