@@ -63,6 +63,7 @@ HELP = """Usage: tmux-agent [--keep-shell] AGENT [ARGUMENT ...]
 
 Start a new topic in the current directory and launch AGENT with tmux MCP.
 Inside tmux, use the verified current topic instead of nesting sessions.
+Window and terminal titles use AGENT-directory (for example codex-perldev).
 
 Examples:
   tmux-agent codex
@@ -210,9 +211,42 @@ def run_agent(command, environment):
         restore()
 
 
+def configure_titles(tmux, socket, home, agent, environment=None, cwd=None):
+    environment = os.environ if environment is None else environment
+    pane = environment["TMUX_PANE"]
+    directory = Path.cwd() if cwd is None else Path(cwd)
+    title = Path(agent).name + "-" + (directory.name or "root")
+    title = re.sub(r"[\x00-\x1f\x7f-\x9f]", " ", title)
+    prefix = [str(tmux), "-S", socket]
+    window = subprocess.check_output([*prefix, "display-message", "-p", "-t", pane,
+        "#{window_id}"], text=True).strip()
+    if re.fullmatch(r"@[0-9]+", window) is None:
+        raise ContextError("Cannot identify the launching window for its title")
+    previous = subprocess.check_output([*prefix, "show-options", "-Av", "-t", home,
+        "set-titles-string"], text=True).rstrip("\n")
+    # Preserve the configured OSC status indicator before the old title body.
+    title_prefix = ""
+    for suffix in ("#{session_name}:#{window_index} #{window_name}", "#{window_name}"):
+        if previous.endswith(suffix):
+            title_prefix = previous[:-len(suffix)]
+            break
+    # rename-window and select-pane -T expand formats in their arguments.
+    literal = title.replace("#", "##")
+    commands = [
+        ["rename-window", "-t", window, "--", literal],
+        ["set-window-option", "-t", window, "allow-rename", "off"],
+        ["select-pane", "-t", pane, "-T", literal],
+        ["set-option", "-t", home, "set-titles", "on"],
+        ["set-option", "-t", home, "set-titles-string", title_prefix + "#{window_name}"],
+    ]
+    for command in commands:
+        subprocess.run([*prefix, *command], check=True)
+
+
 def inside(agent, arguments, tmux, adapters):
     socket, home = context(tmux, os.environ)
     verify_mcp(tmux, socket, home)
+    configure_titles(tmux, socket, home, agent)
     print(f"tmux-agent: {Path(agent).name} in {home} on {socket}", file=sys.stderr)
     with configured_agent(agent, arguments, tmux, socket, home, adapters) as (command, environment):
         if Path(agent).name in ("codex", "claude"):
@@ -234,7 +268,7 @@ def new_topic_command(tmux, launcher, agent, arguments, cwd, shell=None, keep_sh
         if key in os.environ:
             options += ["-e", key + "=" + os.environ[key]]
     return [str(tmux), "-L", "tmux-agent", "new-session", "-s", name,
-        "-c", str(cwd), *options, "--", *launch]
+        "-c", str(cwd).replace("#", "##"), *options, "--", *launch]
 
 
 def main(arguments=None):

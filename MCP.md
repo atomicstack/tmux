@@ -80,6 +80,14 @@ MCP fails with an explanation before the agent starts. Existing servers
 must already contain the MCP implementation; installing a binary does not
 upgrade a running server.
 
+The launcher names its tmux window and pane `agent-directory`, such as
+`codex-perldev`. It also enables terminal titles for this session and makes
+the terminal tab follow the selected tmux window. The configured OSC status
+indicator is retained when using the documented title format. Automatic
+window renaming and application escape sequences cannot replace this name.
+This also applies when launching inside an existing session; other sessions'
+title settings are unchanged.
+
 The same launcher supports all three clients, which must be installed
 separately:
 

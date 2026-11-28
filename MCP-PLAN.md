@@ -172,3 +172,11 @@ connected tmux MCP: direct agent PID, closed main pane, released advisory
 writer lock, and surviving unrelated session/window. The test uses a
 simulated client, not a Codex conversation-ownership transfer. Staged
 installation and source packaging passed.
+
+Agent windows and pane titles now use agent-directory, such as
+codex-perldev. Terminal titles follow the selected tmux window while
+retaining the documented status indicator. Settings are scoped to the
+launching window/session. The live suite verifies literal directory/title
+formats, inherited status-prefix preservation and window selection updates;
+all four regression suites pass. The change was also applied to the open
+perldev and matt_tmux topic sessions without restarting their agents.

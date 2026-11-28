@@ -36,8 +36,10 @@ with tempfile.TemporaryDirectory(prefix="tmux-agent-live-") as tmp:
         return subprocess.run([*tmux, *args], capture_output=True, text=True, timeout=15, **kwargs)
     try:
         run("new-session", "-d", "-s", "keeper", "sleep 60", check=True)
+        original_title = "⚪ #{session_name}:#{window_index} #{window_name}"
+        run("set-option", "-g", "set-titles-string", original_title, check=True)
         for keep_other_window in (False, True):
-            project = directory / ("with window" if keep_other_window else "single pane")
+            project = directory / ("with #{pid}" if keep_other_window else "single pane")
             project.mkdir()
             agent = project / "codex"
             agent.write_text('''#!/usr/bin/env python3
@@ -62,9 +64,20 @@ with (root/'writer.lock').open('w') as lock:
             pid = json.loads((project / "ready.json").read_text())["pid"]
             pane_pid = int(run("display-message", "-p", "-t", name, "#{pane_pid}", check=True).stdout)
             assert pid == pane_pid, (pid, pane_pid, "agent still has a supervisor or shell")
+            expected = "codex-" + project.name
+            actual = run("display-message", "-p", "-t", name, "#{window_name}", check=True).stdout.strip()
+            assert actual == expected, (actual, expected)
+            actual = run("display-message", "-p", "-t", name, "#{pane_title}", check=True).stdout.strip()
+            assert actual == expected, (actual, expected)
+            assert run("show-options", "-v", "-t", name, "set-titles-string", check=True).stdout.strip() == "⚪ #{window_name}"
+            assert run("show-options", "-gv", "set-titles-string", check=True).stdout.strip() == original_title
+
             window = run("display-message", "-p", "-t", name, "#{window_id}", check=True).stdout.strip()
             if keep_other_window:
-                run("new-window", "-d", "-t", name, "sleep 60", check=True)
+                other = run("new-window", "-d", "-P", "-F", "#{window_id}", "-n", "tests", "-t", name, "sleep 60", check=True).stdout.strip()
+                run("select-window", "-t", other, check=True)
+                assert run("display-message", "-p", "-t", name, "#{E:set-titles-string}", check=True).stdout.strip() == "⚪ tests"
+
             (project / "release").touch()
             wait_until(lambda: window not in run("list-windows", "-a", "-F", "#{window_id}", check=True).stdout.splitlines())
             with (project / "writer.lock").open('r') as lock:
@@ -73,4 +86,4 @@ with (root/'writer.lock').open('w') as lock:
             assert run("has-session", "-t", "keeper").returncode == 0
     finally:
         run("kill-server")
-print("PASS: direct agent process, pane exit, writer lock release and surviving topic windows")
+print("PASS: direct agent process, pane exit, writer lock release, literal titles and surviving topic windows")

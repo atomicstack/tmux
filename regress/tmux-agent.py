@@ -55,6 +55,7 @@ class AgentTests(unittest.TestCase):
             with self.subTest(client=name), \
                     patch.object(m, "context", return_value=("/tmp/socket", "$7")), \
                     patch.object(m, "verify_mcp"), \
+                    patch.object(m, "configure_titles"), \
                     patch.object(m.os, "execvpe", side_effect=SystemExit(23)) as execute, \
                     patch.object(m, "run_agent") as supervise, \
                     patch.object(m.tempfile, "TemporaryDirectory") as temporary:
@@ -170,7 +171,11 @@ if '-L' in args:
     env=dict(os.environ,TMUX='/tmp/fake-socket,123,0',TMUX_PANE='%0')
     sys.exit(subprocess.call(args[args.index('--')+1:],cwd=args[args.index('-c')+1],env=env))
 if 'display-message' in args:
-    print('123')
+    print('@0' if '#{window_id}' in args else '123')
+elif 'show-options' in args:
+    print('#{session_name}:#{window_index} #{window_name}')
+elif args[2] in ('rename-window','set-window-option','select-pane','set-option'):
+    pass
 elif 'list-panes' in args:
     print('$0\\t%0')
 elif '-M' in args:
