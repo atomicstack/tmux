@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Start an agent in a tmux topic with a session-bound native MCP connection."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import uuid
+
+
+class ContextError(Exception):
+    pass
+
+
+def context(tmux, environment, run=subprocess.check_output):
+    value = environment.get("TMUX", "")
+    pane = environment.get("TMUX_PANE", "")
+    try:
+        socket, server_pid, session = value.rsplit(",", 2)
+    except ValueError:
+        raise ContextError("Run this launcher inside the new tmux topic session.") from None
+    if not socket.startswith("/") or not server_pid.isdecimal() or not session.isdecimal():
+        raise ContextError("TMUX does not identify a valid server and session.")
+    if re.fullmatch(r"%[0-9]+", pane) is None:
+        raise ContextError("TMUX_PANE does not identify the launching pane.")
+    prefix = [str(tmux), "-S", socket]
+    actual_pid = run(prefix + ["display-message", "-p", "#{pid}"], text=True).strip()
+    if actual_pid != server_pid:
+        raise ContextError("The tmux server has changed; reopen the topic session before launching an agent.")
+    lines = run(prefix + ["list-panes", "-a", "-F", "#{session_id}\t#{pane_id}"], text=True)
+    memberships = set()
+    for line in lines.splitlines():
+        fields = line.split("\t")
+        if len(fields) == 2 and fields[1] == pane:
+            memberships.add(fields[0])
+    home = "$" + session
+    if memberships != {home}:
+        raise ContextError("The launching pane has moved or is shared between sessions; use an unambiguous topic tab.")
+    return socket, home
+
+
+def codex_arguments(tmux, socket, home, arguments):
+    settings = {
+        "command": str(tmux),
+        "args": ["-S", socket, "-N", "-M", "-t", home],
+        "enabled": True,
+        "required": True,
+        "tool_timeout_sec": 330,
+    }
+    result = []
+    for key, value in settings.items():
+        result += ["-c", f"mcp_servers.topic_tmux.{key}={json.dumps(value, ensure_ascii=False)}"]
+    return result + arguments
+
+
+HELP = """Usage: tmux-agent AGENT [ARGUMENT ...]
+
+Start a new topic in the current directory and launch AGENT with tmux MCP.
+Inside tmux, use the verified current topic instead of nesting sessions.
+
+Examples:
+  tmux-agent codex
+  tmux-agent codex resume
+  tmux-agent claude --resume
+  tmux-agent gemini --resume
+
+Built-in clients: codex, claude, gemini. Additional clients can be defined in
+$XDG_CONFIG_HOME/tmux-agent/clients.json (normally ~/.config/tmux-agent).
+A new topic uses the separate tmux-agent server. Existing topics are untouched.
+"""
+
+
+def find_tmux(script=None):
+    script = Path(script or __file__).resolve()
+    for candidate in (script.parent / "tmux", script.parent.parent / "tmux"):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    raise ContextError("No tmux binary beside the launcher or in its source checkout; build/install this fork first.")
+
+
+def custom_adapters(environment):
+    directory = Path(environment.get("XDG_CONFIG_HOME", str(Path.home() / ".config")))
+    path = directory / "tmux-agent" / "clients.json"
+    if not path.exists():
+        return {}
+    adapters = json.loads(path.read_text())
+    if not isinstance(adapters, dict):
+        raise ContextError(f"Expected an object in {path}")
+    return adapters
+
+
+def check_adapter(name, adapters):
+    if name in ("codex", "claude", "gemini"):
+        return
+    adapter = adapters.get(name)
+    if not isinstance(adapter, dict) or not adapter:
+        raise ContextError(f"No MCP adapter for {name!r}. Built-ins: codex, claude, gemini; see MCP.md for custom clients.")
+    args, env = adapter.get("args", []), adapter.get("env", {})
+    if (not isinstance(args, list) or any(not isinstance(a, str) for a in args)
+            or not isinstance(env, dict) or any(not isinstance(k, str) or not isinstance(v, str)
+                for k, v in env.items()) or set(adapter) - {"args", "env"}):
+        raise ContextError(f"Invalid adapter for {name!r}: expected args (string array) and env (string values)")
+
+
+def server_config(tmux, socket, home):
+    return {"command": str(tmux), "args": ["-S", socket, "-N", "-M", "-t", home]}
+
+
+def gemini_settings(environment):
+    default = ("/Library/Application Support/GeminiCli/settings.json"
+        if sys.platform == "darwin" else "/etc/gemini-cli/settings.json")
+    path = Path(environment.get("GEMINI_CLI_SYSTEM_SETTINGS_PATH", default))
+    if not path.exists():
+        if "GEMINI_CLI_SYSTEM_SETTINGS_PATH" in environment:
+            raise ContextError(f"Gemini system settings file does not exist: {path}")
+        return {}
+    data = json.loads(path.read_text())
+    if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
+        raise ContextError(f"Invalid Gemini system settings: {path}")
+    return data
+
+
+@contextmanager
+def configured_agent(agent, arguments, tmux, socket, home, adapters, environment=None):
+    """Keep any invocation-only configuration alive until the agent exits."""
+    environment = dict(os.environ if environment is None else environment)
+    name = Path(agent).name
+    check_adapter(name, adapters)
+    server = server_config(tmux, socket, home)
+    config = json.dumps({"mcpServers": {"topic_tmux": server}})
+    with tempfile.TemporaryDirectory(prefix="tmux-agent-") as directory:
+        config_path = Path(directory) / "mcp.json"
+        config_path.write_text(config + "\n")
+        config_path.chmod(0o600)
+        if name == "codex":
+            extra = codex_arguments(tmux, socket, home, [])
+        elif name == "claude":
+            # CLI configuration is merged with other servers, not made exclusive.
+            server["timeout"] = 330000
+            extra = ["--mcp-config", json.dumps({"mcpServers": {"topic_tmux": server}})]
+        elif name == "gemini":
+            settings = gemini_settings(environment)
+            servers = settings.setdefault("mcpServers", {})
+            # Gemini expands environment variables in settings strings. Indirection
+            # protects literal $session IDs and paths containing dollar signs.
+            environment.update(TMUX_AGENT_BINARY=str(tmux), TMUX_AGENT_SOCKET=socket,
+                TMUX_AGENT_SESSION=home)
+            servers["topic_tmux"] = {"command": "${TMUX_AGENT_BINARY}",
+                "args": ["-S", "${TMUX_AGENT_SOCKET}", "-N", "-M", "-t", "${TMUX_AGENT_SESSION}"],
+                "timeout": 330000}
+            settings_path = Path(directory) / "gemini-settings.json"
+            settings_path.write_text(json.dumps(settings) + "\n")
+            settings_path.chmod(0o600)
+            environment["GEMINI_CLI_SYSTEM_SETTINGS_PATH"] = str(settings_path)
+            extra = []
+        else:
+            values = {"mcp_config": config, "mcp_config_file": str(config_path),
+                "mcp_command": str(tmux), "mcp_args": json.dumps(server["args"]),
+                "socket": socket, "session_id": home}
+            def expand(value):
+                return re.sub(r"\{(" + "|".join(values) + r")\}",
+                    lambda match: values[match[1]], value)
+            adapter = adapters[name]
+            extra = [expand(arg) for arg in adapter.get("args", [])]
+            environment.update({key: expand(value) for key, value in adapter.get("env", {}).items()})
+        yield [agent, *extra, *arguments], environment
+
+
+def verify_mcp(tmux, socket, home):
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-11-25", "capabilities": {},
+            "clientInfo": {"name": "tmux-agent", "version": "1"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "get_context", "arguments": {}}}]
+    try:
+        result = subprocess.run([str(tmux), "-S", socket, "-N", "-M", "-t", home],
+            input="".join(json.dumps(m) + "\n" for m in messages),
+            text=True, capture_output=True, timeout=10, check=True)
+        replies = [json.loads(line) for line in result.stdout.splitlines()]
+        context_reply = next(r["result"]["structuredContent"] for r in replies if r.get("id") == 2)
+        if not context_reply["session_exists"] or context_reply["home_session_id"] != home:
+            raise ValueError("MCP context does not match the current topic")
+    except (subprocess.SubprocessError, ValueError, KeyError, StopIteration) as error:
+        raise ContextError("This running tmux server could not provide the native MCP connection. "
+            "Start tmux-agent in a terminal outside tmux to use a new server; existing sessions can stay open.") from error
+
+
+def run_agent(command, environment):
+    # The child stays in the terminal's foreground process group. Only the
+    # waiting launcher ignores terminal interrupts; restore handlers in child.
+    previous = {sig: signal.signal(sig, signal.SIG_IGN) for sig in (signal.SIGINT, signal.SIGQUIT)}
+    def restore():
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    try:
+        return subprocess.run(command, env=environment, preexec_fn=restore).returncode
+    finally:
+        restore()
+
+
+def inside(agent, arguments, tmux, adapters):
+    socket, home = context(tmux, os.environ)
+    verify_mcp(tmux, socket, home)
+    print(f"tmux-agent: {Path(agent).name} in {home} on {socket}", file=sys.stderr)
+    with configured_agent(agent, arguments, tmux, socket, home, adapters) as (command, environment):
+        return run_agent(command, environment)
+
+
+def new_topic_command(tmux, launcher, agent, arguments, cwd, shell=None):
+    label = re.sub(r"[^a-zA-Z0-9_-]", "_", Path(cwd).name)[:48] or "topic"
+    name = label + "-" + uuid.uuid4().hex[:8]
+    shell = shell or os.environ.get("SHELL") or "/bin/sh"
+    # A single, deliberately quoted shell command keeps a normal shell after
+    # agent exit. Arguments are never interpolated as executable shell text.
+    launch = shlex.join([sys.executable, str(launcher), "--inside", agent, *arguments])
+    command = launch + "; exec " + shlex.quote(shell)
+    options = []
+    for key in ("PATH", "XDG_CONFIG_HOME", "GEMINI_CLI_SYSTEM_SETTINGS_PATH"):
+        if key in os.environ:
+            options += ["-e", key + "=" + os.environ[key]]
+    return [str(tmux), "-L", "tmux-agent", "new-session", "-s", name,
+        "-c", str(cwd), *options, "--", "/bin/sh", "-c", command]
+
+
+def main(arguments=None):
+    arguments = list(sys.argv[1:] if arguments is None else arguments)
+    if not arguments or arguments[0] in ("-h", "--help"):
+        print(HELP, end="")
+        return 0 if arguments else 2
+    force_inside = arguments[0] == "--inside"
+    if force_inside:
+        arguments.pop(0)
+    if not arguments:
+        raise ContextError("An agent command is required")
+    requested, *agent_arguments = arguments
+    adapters = custom_adapters(os.environ)
+    check_adapter(Path(requested).name, adapters)
+    agent = shutil.which(requested)
+    if agent is None:
+        raise ContextError(f"Agent executable not found: {requested}")
+    tmux = find_tmux()
+    if force_inside or os.environ.get("TMUX"):
+        return inside(agent, agent_arguments, tmux, adapters)
+    # Resolve before crossing into a long-lived server's environment.
+    command = new_topic_command(tmux, Path(__file__).resolve(), agent,
+        agent_arguments, Path.cwd())
+    os.execv(command[0], command)
+
+
+def entrypoint(arguments=None):
+    try:
+        status = main(arguments)
+    except (ContextError, OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"tmux-agent: {error}", file=sys.stderr)
+        status = 2
+    sys.exit(status if status >= 0 else 128 - status)
+
+
+if __name__ == "__main__":
+    entrypoint()

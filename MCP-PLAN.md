@@ -17,6 +17,7 @@ the most recently focused terminal, client or window must never choose it.
 | 5. Scoped action tools | Complete | send literal text/named keys, create windows/panes with explicit directories, select windows/panes; no target inference from global focus |
 | 6. Validation and packaging | Complete | multi-session regression suite, live integration script, ASan/UBSan, source distribution and documented client setup |
 | 7. Self documentation | Complete | parameter descriptions and examples, output schemas, embedded help resource and discoverable workflow prompts |
+| 8. Agent launcher | Complete | one command from the current directory, Codex/Claude Code/Gemini adapters, custom client configuration, installation and argument/cleanup tests |
 
 ## Session model
 
@@ -136,3 +137,14 @@ against their advertised result schemas. Tests also verify parameter
 descriptions, exact embedded manual text before session binding, prompt
 argument errors and retrieval without session changes. The user can test
 the new binary on a separate server without restarting the active topic.
+
+The `tmux-agent` launcher supports Codex, Claude Code and Gemini CLI, plus
+user-defined adapters. Four regression suites pass, including eight launcher
+tests. A subprocess integration fixture exercises installed layout, topic
+creation, re-entry and argument forwarding for all three client adapters
+without requiring sockets or those clients. Codex configuration is also
+parsed by the installed Codex CLI. Claude Code and Gemini are not installed
+here; their adapters follow the linked official configuration documentation
+and have not received real-client smoke testing. Source packaging and a
+staged installation pass. Installing to ~/.local/bin requires running
+`make install` outside the agent's read-only home-directory sandbox.

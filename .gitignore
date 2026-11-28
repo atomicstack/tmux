@@ -39,3 +39,6 @@ __pycache__/
 
 /mcp-help.h
 /mcp-help.h.tmp
+
+/regress/tmux-agent.py.log
+/regress/tmux-agent.py.trs

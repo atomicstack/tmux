@@ -1,5 +1,6 @@
 # Obvious program stuff.
 bin_PROGRAMS = tmux
+bin_SCRIPTS = scripts/tmux-agent scripts/codex-topic
 BUILT_SOURCES = mcp-help.h
 CLEANFILES = mcp-help.h mcp-help.h.tmp tmux.1.mdoc tmux.1.man cmd-parse.c
 
@@ -277,11 +278,11 @@ endif
 check_PROGRAMS = regress/mcp-driver
 regress_mcp_driver_SOURCES = regress/mcp-driver.c
 regress_mcp_driver_LDADD = $(LDADD) $(tmux_OBJECTS:tmux.$(OBJEXT)=)
-TESTS = regress/mcp.py regress/mcp-topics.py regress/codex-topic.py
+TESTS = regress/mcp.py regress/mcp-topics.py regress/codex-topic.py regress/tmux-agent.py
 EXTRA_DIST += \
 	regress/mcp.py regress/mcp-topics.py regress/mcp-live.py \
 	regress/codex-topic.py vendor/cJSON/README MCP-PLAN.md MCP.md \
-	scripts/codex-topic
+	scripts/codex-topic scripts/tmux-agent regress/tmux-agent.py
 
 # Add bits for fuzzing if enabled.
 if NEED_FUZZING

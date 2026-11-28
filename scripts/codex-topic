@@ -1,74 +1,16 @@
 #!/usr/bin/env python3
-"""Launch Codex with a tmux MCP connection pinned to this topic session."""
-import json
-import os
+"""Compatibility entry point for the original in-topic Codex launcher."""
 from pathlib import Path
-import re
-import subprocess
+import runpy
 import sys
 
+launcher = runpy.run_path(str(Path(__file__).resolve().with_name("tmux-agent")))
+context = launcher["context"]
+codex_arguments = launcher["codex_arguments"]
+ContextError = launcher["ContextError"]
 
-class ContextError(Exception):
-    pass
-
-
-def context(tmux, environment, run=subprocess.check_output):
-    value = environment.get("TMUX", "")
-    pane = environment.get("TMUX_PANE", "")
-    try:
-        socket, server_pid, session = value.rsplit(",", 2)
-    except ValueError:
-        raise ContextError("Run this launcher inside the new tmux topic session.") from None
-    if not socket.startswith("/") or not server_pid.isdecimal() or not session.isdecimal():
-        raise ContextError("TMUX does not identify a valid server and session.")
-    if re.fullmatch(r"%[0-9]+", pane) is None:
-        raise ContextError("TMUX_PANE does not identify the launching pane.")
-    prefix = [str(tmux), "-S", socket]
-    actual_pid = run(prefix + ["display-message", "-p", "#{pid}"], text=True).strip()
-    if actual_pid != server_pid:
-        raise ContextError("The tmux server has changed; reopen the topic session before launching Codex.")
-    lines = run(prefix + ["list-panes", "-a", "-F", "#{session_id}\t#{pane_id}"], text=True)
-    memberships = set()
-    for line in lines.splitlines():
-        fields = line.split("\t")
-        if len(fields) == 2 and fields[1] == pane:
-            memberships.add(fields[0])
-    home = "$" + session
-    if memberships != {home}:
-        raise ContextError("The launching pane has moved or is shared between sessions; use an unambiguous topic tab.")
-    return socket, home
-
-
-def codex_arguments(tmux, socket, home, arguments):
-    settings = {
-        "command": str(tmux),
-        "args": ["-S", socket, "-N", "-M", "-t", home],
-        "enabled": True,
-        "required": True,
-        "tool_timeout_sec": 330,
-    }
-    result = []
-    for key, value in settings.items():
-        result += ["-c", f"mcp_servers.topic_tmux.{key}={json.dumps(value, ensure_ascii=False)}"]
-    return result + arguments
-
-
-def main():
-    tmux = Path(__file__).resolve().parents[1] / "tmux"
-    if not tmux.is_file() or not os.access(tmux, os.X_OK):
-        raise ContextError(f"Build the MCP-capable tmux binary first: {tmux}")
-    socket, home = context(tmux, os.environ)
+if __name__ == "__main__":
     arguments = sys.argv[1:]
     if arguments == ["--check"]:
         arguments = ["mcp", "get", "topic_tmux", "--json"]
-    command = ["codex", *codex_arguments(tmux, socket, home, arguments)]
-    print(f"Codex tmux topic: {home} on {socket}", file=sys.stderr)
-    os.execvp(command[0], command)
-
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (ContextError, OSError, subprocess.CalledProcessError) as error:
-        print(f"codex-topic: {error}", file=sys.stderr)
-        sys.exit(2)
+    launcher["entrypoint"](["--inside", "codex", *arguments])

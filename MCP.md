@@ -55,9 +55,80 @@ manually. EOF closes the MCP connection after replies drain. Ctrl+D sends
 EOF when testing interactively. A newly built MCP client also handles
 Ctrl+C/SIGINT by exiting with status 130, leaving sessions running.
 
+## Launch an agent from any directory
+
+After `make install`, change to your project and run:
+
+```sh
+cd /path/to/project
+tmux-agent codex
+tmux-agent codex resume
+```
+
+Each command is a separate invocation. Outside tmux, `tmux-agent` creates a
+new session in that exact directory on a separate `tmux-agent` server,
+with a name based on the directory and a unique suffix. It starts the
+requested agent with native MCP bound to that session. A normal shell
+remains when the agent exits. Detaching leaves the topic running, as usual.
+
+Inside tmux, it uses the verified current session without nesting tmux or
+creating a different topic. A moved/shared pane or a server without native
+MCP fails with an explanation before the agent starts. Existing servers
+must already contain the MCP implementation; installing a binary does not
+upgrade a running server.
+
+The same launcher supports all three clients, which must be installed
+separately:
+
+```sh
+tmux-agent codex resume
+tmux-agent claude --resume
+tmux-agent gemini --resume
+```
+
+Everything after the client command is forwarded as arguments, including
+empty strings and quoted prompts. Use `tmux-agent --help` for launcher help,
+or `tmux-agent codex --help` for the client's help. An absolute client path
+also works. The launcher works both from the source checkout and alongside
+the installed tmux binary. It requires Python 3.
+
+Codex receives per-invocation `-c` MCP settings. Claude Code receives
+[`--mcp-config`](https://code.claude.com/docs/en/mcp) with an inline server
+configuration. Gemini receives a temporary
+[`GEMINI_CLI_SYSTEM_SETTINGS_PATH`](https://geminicli.com/docs/reference/configuration/)
+override containing the existing system settings plus this server.
+Other system settings and MCP entries are retained. The temporary file
+lasts for the client process and is removed on normal exit or a handled
+error. Existing user and project settings files are not edited. Client
+trust prompts and permission rules still apply.
+
+MCP standardizes the server protocol, not client configuration. Additional
+clients can be registered in `$XDG_CONFIG_HOME/tmux-agent/clients.json`,
+defaulting to `~/.config/tmux-agent/clients.json`. For example, for a client
+that accepts an MCP JSON file through `--mcp-config`:
+
+```json
+{
+  "other-agent": {
+    "args": ["--mcp-config", "{mcp_config_file}"]
+  }
+}
+```
+
+Then use `tmux-agent other-agent args...`. Adapter `args` precede the user's
+arguments. An optional `env` object sets client environment variables.
+Placeholders are `{mcp_config}` (inline JSON with a `mcpServers` object),
+`{mcp_config_file}` (the same JSON in a temporary file), `{mcp_command}`,
+`{mcp_args}` (JSON argument array), `{socket}` and `{session_id}`. Values are
+substituted once as literal strings, not evaluated as shell commands.
+Unknown clients fail before creating a session, rather than running without
+MCP. Built-in adapters take precedence over custom entries.
+
 ## Codex trial launcher
 
-`scripts/codex-topic` launches Codex with a per-run `topic_tmux` MCP entry.
+`scripts/codex-topic` is the compatibility entry point for launching Codex
+inside an existing session. Prefer `tmux-agent codex` for new usage.
+It launches Codex with a per-run `topic_tmux` MCP entry.
 It checks the actual tmux server PID and the launching pane's session
 membership, then pins the MCP command to that exact socket and stable
 session ID. No global Codex configuration is changed. Other Codex arguments,
