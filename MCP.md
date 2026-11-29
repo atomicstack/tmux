@@ -1,14 +1,12 @@
 # Native tmux MCP usage
 
-MCP stands for Model Context Protocol. It lets an AI coding tool discover
-and use tools provided by another program. In this branch, tmux provides
-tools for reading terminal output, checking program status, sending input,
-and creating or selecting windows and panes.
+This is the setup and API reference for the native tmux MCP interface.
+For a human-oriented capability tour, worked examples, and explanations
+of returned data, start with [MCP-GUIDE.md](MCP-GUIDE.md).
 
-The coding tool starts a `tmux -M` client and exchanges MCP messages with it
-through standard input and standard output. That client talks to the tmux
-server through its usual Unix socket. Several coding tools can use the same
-tmux server, with each MCP connection tied to its own topic session.
+An MCP client runs `tmux -M` over standard input and standard output.
+That tmux client connects to the server through its usual Unix socket.
+Each MCP connection keeps its own fixed home session.
 
 ## Credits and starting point
 

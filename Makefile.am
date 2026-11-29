@@ -281,7 +281,7 @@ regress_mcp_driver_LDADD = $(LDADD) $(tmux_OBJECTS:tmux.$(OBJEXT)=)
 TESTS = regress/mcp.py regress/mcp-topics.py regress/codex-topic.py regress/tmux-agent.py
 EXTRA_DIST += \
 	regress/mcp.py regress/mcp-topics.py regress/mcp-live.py \
-	regress/codex-topic.py vendor/cJSON/README MCP-PLAN.md MCP.md \
+	regress/codex-topic.py vendor/cJSON/README MCP-PLAN.md MCP.md MCP-GUIDE.md \
 	scripts/codex-topic scripts/tmux-agent regress/tmux-agent.py \
 	regress/tmux-agent-live.py
 
