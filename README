@@ -6,6 +6,54 @@ screen and continue running in the background, then later reattached.
 
 This release runs on OpenBSD, FreeBSD, NetBSD, Linux, macOS and Solaris.
 
+* About this branch
+
+This branch adds a Model Context Protocol (MCP) interface to tmux. MCP is a
+way for an AI coding tool to discover and use tools provided by another
+program. Here, those tools let the agent see tmux windows and panes, read
+output, send input, and start work in new windows or panes.
+
+The intended workflow is one terminal tab per tmux session. Each session
+holds one topic or project. The agent's MCP connection stays tied to that
+session, even when you switch terminal tabs. To work in another session,
+the agent must name it and explicitly ask to use it.
+
+After building and installing this branch, start an agent from your project:
+
+	$ cd /path/to/project
+	$ tmux-agent codex resume
+
+The launcher starts tmux in that directory and connects Codex to its MCP
+interface. It also supports Claude Code and Gemini CLI. The launcher needs
+Python 3, and the agent you choose must already be installed.
+
+For setup, tools, examples, and known limitations, read MCP.md:
+
+	https://github.com/atomicstack/tmux/blob/yves/integral_mcp/MCP.md
+
+MCP-PLAN.md records the implementation plan and test results:
+
+	https://github.com/atomicstack/tmux/blob/yves/integral_mcp/MCP-PLAN.md
+
+* Where these changes come from
+
+The underlying terminal multiplexer is upstream tmux:
+
+	https://github.com/tmux/tmux
+
+Matt Koscica (atomicstack) added OSC 7501 program-status reporting in his
+fork. This lets a program tell tmux whether it is working, waiting for input,
+done, or in an error state. Reports can include subagent IDs, messages, and
+the time of the last update. A tmux configuration can use that information
+to show status in window colours and terminal titles. His original branch is:
+
+	https://github.com/atomicstack/tmux/tree/feat/osc-7501-program-status
+
+This branch builds on Matt's work. Our additions are the native MCP
+interface, safeguards for choosing the right session, output reading and
+waiting tools, agent launchers, and their documentation and tests. The MCP
+status tools expose Matt's OSC 7501 reports to agents.
+
 * Dependencies
 
 tmux depends on libevent 2.x, available from:
@@ -29,10 +77,10 @@ To build and install tmux from a release tarball, use:
 tmux can use the utempter library to update utmp(5), if it is installed - run
 configure with --enable-utempter to enable this.
 
-To get and build the latest from version control - note that this requires
+To get and build this branch from version control - note that this requires
 autoconf, automake and pkg-config:
 
-	$ git clone https://github.com/tmux/tmux.git
+	$ git clone --branch yves/integral_mcp https://github.com/atomicstack/tmux.git
 	$ cd tmux
 	$ sh autogen.sh
 	$ ./configure && make

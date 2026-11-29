@@ -1,9 +1,30 @@
 # Native tmux MCP usage
 
-The native MCP mode lets an agent inspect and operate tmux while keeping
-its topic session explicit. The MCP application launches a `tmux -M`
-client over stdio; that client connects to the existing tmux server through
-its normal Unix socket. Several MCP applications can share one server.
+MCP stands for Model Context Protocol. It lets an AI coding tool discover
+and use tools provided by another program. In this branch, tmux provides
+tools for reading terminal output, checking program status, sending input,
+and creating or selecting windows and panes.
+
+The coding tool starts a `tmux -M` client and exchanges MCP messages with it
+through standard input and standard output. That client talks to the tmux
+server through its usual Unix socket. Several coding tools can use the same
+tmux server, with each MCP connection tied to its own topic session.
+
+## Credits and starting point
+
+This branch builds on [upstream tmux](https://github.com/tmux/tmux) and
+[Matt Koscica's (atomicstack) OSC 7501 program-status work](https://github.com/atomicstack/tmux/tree/feat/osc-7501-program-status).
+
+Matt's work lets a program report its state to tmux, such as working,
+waiting for input, done, or error. It also supports reports for subagents,
+messages, and timestamps. Those reports can be used in tmux window colours
+and terminal titles.
+
+The native MCP interface and `tmux-agent` launcher are additions in
+[`yves/integral_mcp`](https://github.com/atomicstack/tmux/tree/yves/integral_mcp).
+The MCP status tools read the existing OSC 7501 reports. The rest of the
+interface adds session selection safeguards, output reading, waits, and
+actions such as creating a window or sending input to a pane.
 
 ## One terminal tab per topic
 
@@ -119,8 +140,10 @@ server can therefore report "open in another app" through this launcher even
 when plain `codex resume` can rejoin it. Ending the owning Codex conversation
 allows transfer; the launcher does not delete locks or force other clients
 to release active conversations. This remains a Codex integration limitation,
-separate from the launcher cleanup change. See
-[Codex's startup policy](https://github.com/openai/codex/blob/main/codex-rs/tui/src/daemon_startup.rs).
+separate from the launcher cleanup change. If the previous instance has
+closed but the warning remains, press `r` on Codex's warning screen to retry.
+In the observed `codex-ai` case, retry succeeded without restarting tmux.
+See [Codex's startup policy](https://github.com/openai/codex/blob/main/codex-rs/tui/src/daemon_startup.rs).
 
 MCP standardizes the server protocol, not client configuration. Additional
 clients can be registered in `$XDG_CONFIG_HOME/tmux-agent/clients.json`,
@@ -350,7 +373,7 @@ Installing the new binary does not replace any running server. Use matching
 client/server builds on a separate socket while developing. Do not restart
 a server holding work merely to run the tests.
 
-Implementation targets and validation status are tracked in MCP-PLAN.md.
+Implementation targets and validation status are tracked in [MCP-PLAN.md](MCP-PLAN.md).
 
 ## Built-in discovery
 
