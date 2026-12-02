@@ -102,10 +102,35 @@ upgrade a running server.
 The launcher names its tmux window and pane `agent-directory`, such as
 `codex-perldev`. It also enables terminal titles for this session and makes
 the terminal tab follow the selected tmux window. The configured OSC status
-indicator is retained when using the documented title format. Automatic
-window renaming and application escape sequences cannot replace this name.
-This also applies when launching inside an existing session; other sessions'
-title settings are unchanged.
+indicator is retained when using the documented title format. This also
+applies when launching inside an existing session; other sessions' title
+settings are unchanged.
+
+For Codex, the initial name is a fallback. Once Codex publishes a task title,
+the window follows that title: `⠧ Dumper | perldev` in the pane becomes
+`Dumper` in the window and terminal tab. Updating a task through
+`codex_tui.set_thread_title` reaches the window through the resulting pane
+title update. The pane retains its full title, including its activity marker
+and directory.
+
+A native tmux format monitor follows Codex panes throughout the topic,
+including task windows opened without the launcher. It normally notices a
+change within a second (up to two seconds when a pane first appears).
+Spinner-only changes are ignored. Each window follows its designated Codex
+pane, so another pane cannot keep changing its name. Existing title-change
+hooks are preserved. A manual window rename is kept until the next task-title
+change; it does not disable title following. Claude Code, Gemini and custom
+clients retain their initial launcher names.
+
+To pin a particular window's name, turn off its title owner before renaming:
+
+```sh
+tmux -L tmux-agent set-window-option -t '@940' @tmux-agent-title-pane off
+tmux -L tmux-agent rename-window -t '@940' 'my fixed name'
+```
+
+Replace `@940` and the server selection with your actual window and server.
+A later `tmux-agent codex` launch in that window enables title following again.
 
 The same launcher supports all three clients, which must be installed
 separately:

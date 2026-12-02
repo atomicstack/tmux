@@ -211,6 +211,53 @@ def run_agent(command, environment):
         restore()
 
 
+
+def follow_codex_title(tmux, socket, home, window, pane, directory, default_title, sync_now=False):
+    """Follow Codex task titles throughout this topic using a native monitor."""
+    prefix = [str(tmux), "-S", socket]
+    # Modifier arguments expand option values after parsing, so directory
+    # punctuation cannot become tmux format syntax or a regex operator.
+    suffix = " [|] " + re.escape(Path(directory).name or "root") + "$"
+    clean = ("#{s|#{@tmux-agent-title-suffix}||;"
+        "s|^([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏●☁️]+[ ]+)+||:pane_title}")
+    title = "#{?#{==:" + clean + ",},#{@tmux-agent-title-default}," + clean + "}"
+    codex = "#{==:#{pane_current_command},codex}"
+    current = "#{E:@tmux-agent-title-format}"
+    owner = "#{@tmux-agent-title-pane}"
+    eligible = "#{||:#{==:" + owner + ",},#{==:" + owner + ",#{pane_id}}}"
+    changed = "#{&&:#{!=:" + current + ",},#{!=:" + current + ",#{@tmux-agent-last-title}}}"
+    condition = "#{&&:" + codex + ",#{&&:" + eligible + "," + changed + "}}"
+    # Hooks expand before command parsing. Only the server-generated pane ID
+    # is expanded then. Title expressions remain quoted formats until each
+    # command evaluates its argument, keeping application text out of parsing.
+    delayed = condition.replace("#", "##")
+    hook = ("if-shell -t #{hook_pane} -F '" + delayed + "' { "
+        "set-window-option -t #{hook_pane} @tmux-agent-title-pane #{hook_pane} ; "
+        "set-option -p -F -t #{hook_pane} @tmux-agent-last-title '##{E:@tmux-agent-title-format}' ; "
+        "rename-window -t #{hook_pane} '##{E:@tmux-agent-title-format}' }")
+    commands = [
+        ["set-option", "-oq", "-t", home, "@tmux-agent-title-suffix", suffix],
+        ["set-option", "-t", home, "@tmux-agent-title-format", title],
+        ["set-option", "-t", home, "@tmux-agent-title-clock", "%s"],
+        ["set-option", "-p", "-t", pane, "@tmux-agent-title-suffix", suffix],
+        ["set-option", "-p", "-t", pane, "@tmux-agent-title-default", default_title],
+        ["set-window-option", "-t", window, "@tmux-agent-title-pane", pane],
+        # The clock makes newly opened panes observable even when their first
+        # title arrives before the monitor establishes its baseline. A cached
+        # task title prevents spinner-only updates from undoing manual names.
+        ["set-hook", "-t", home, "-B", "@tmux-agent-window-title:%*:#{?" + codex +
+            ",#{T:@tmux-agent-title-clock},}", hook],
+    ]
+    for command in commands:
+        subprocess.run([*prefix, *command], check=True)
+    if sync_now:
+        value = subprocess.check_output([*prefix, "display-message", "-p", "-t", pane,
+            title], text=True).rstrip("\n")
+        subprocess.run([*prefix, "set-option", "-p", "-t", pane,
+            "@tmux-agent-last-title", value], check=True)
+        subprocess.run([*prefix, "rename-window", "-t", window, "--", value.replace("#", "##")], check=True)
+
+
 def configure_titles(tmux, socket, home, agent, environment=None, cwd=None):
     environment = os.environ if environment is None else environment
     pane = environment["TMUX_PANE"]
@@ -241,6 +288,8 @@ def configure_titles(tmux, socket, home, agent, environment=None, cwd=None):
     ]
     for command in commands:
         subprocess.run([*prefix, *command], check=True)
+    if Path(agent).name == "codex":
+        follow_codex_title(tmux, socket, home, window, pane, directory, title)
 
 
 def inside(agent, arguments, tmux, adapters):

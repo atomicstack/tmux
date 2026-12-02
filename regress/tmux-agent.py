@@ -174,7 +174,7 @@ if 'display-message' in args:
     print('@0' if '#{window_id}' in args else '123')
 elif 'show-options' in args:
     print('#{session_name}:#{window_index} #{window_name}')
-elif args[2] in ('rename-window','set-window-option','select-pane','set-option'):
+elif args[2] in ('rename-window','set-window-option','select-pane','set-option','set-hook'):
     pass
 elif 'list-panes' in args:
     print('$0\\t%0')

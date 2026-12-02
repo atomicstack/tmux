@@ -66,7 +66,10 @@ tmux-agent codex resume
 Outside tmux, the launcher creates a topic session in that directory and
 sets up the agent's MCP connection. Inside tmux, it uses the verified current
 session. The initial window and terminal tab use a name such as
-`codex-perldev`. The launcher also supports `claude` and `gemini`.
+`codex-perldev`. When Codex publishes a task title, the tmux window and
+terminal tab follow it: `⠧ Dumper | perldev` in the pane gives the window
+name `Dumper`. Spinner changes are ignored. The launcher also supports
+`claude` and `gemini`; those clients retain their initial launcher names.
 
 A new topic's main pane ends when its agent exits. Other windows you created
 in that topic can keep running. Use `tmux-agent --keep-shell codex resume`

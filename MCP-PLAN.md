@@ -180,3 +180,19 @@ launching window/session. The live suite verifies literal directory/title
 formats, inherited status-prefix preservation and window selection updates;
 all four regression suites pass. The change was also applied to the open
 perldev and matt_tmux topic sessions without restarting their agents.
+
+## Task-title propagation (2026-12-02)
+
+The launcher originally pinned its window name, so Codex task-title updates
+changed the pane title but left the window behind. Codex launches now install
+a topic-scoped native format monitor. It removes the reported directory suffix
+and activity markers, follows task-title changes and retains the initial name
+as a fallback. It also covers new Codex task windows opened without the
+launcher. A per-pane title cache prevents spinner-only updates from undoing
+manual names; a native clock handles titles emitted before a monitor's first
+check. No per-frame helper processes are started.
+
+The live regression sends actual OSC 0 title updates from the simulated
+Codex process. It covers the reported yves/regop_docs-to-Dumper case, inactive
+agent panes and windows, spinner-only updates, manual renames, literal format
+and command characters, clearing a title, existing hooks and unrelated panes.
